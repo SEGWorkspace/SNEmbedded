@@ -1,0 +1,50 @@
+{
+  "name": "Steering wheel controls",
+  "description": "Volume, mute and screen navigation from the steering-wheel switch pack.",
+  "setup": [
+    {"set": {"Ignition": "ON", "GearPosition": "P", "VehicleSpeed": 0}},
+    {"wait": 0.3}
+  ],
+  "tests": [
+    {
+      "name": "Volume up three steps",
+      "steps": [
+        {"press": {"control": "swc_mute", "duration": 0.1}},
+        {"expect": {"signal": "TGT_Volume", "value": 0, "within": 1.0}},
+        {"repeat": {"count": 3, "steps": [
+          {"press": {"control": "swc_volumeup", "duration": 0.1}},
+          {"wait": 0.1}
+        ]}},
+        {"expect": {"signal": "TGT_Volume", "value": 3, "within": 1.0}}
+      ]
+    },
+    {
+      "name": "Volume down",
+      "steps": [
+        {"press": {"signal": "SWC_VolumeDown", "duration": 0.1}},
+        {"expect": {"signal": "TGT_Volume", "value": 2, "within": 1.0}}
+      ]
+    },
+    {
+      "name": "Volume ignored with ignition off",
+      "steps": [
+        {"set": {"Ignition": "OFF"}},
+        {"wait": 0.2},
+        {"press": {"signal": "SWC_VolumeUp", "duration": 0.1}},
+        {"expect_stable": {"signal": "TGT_Volume", "value": 2, "duration": 0.5}}
+      ]
+    },
+    {
+      "name": "Menu opens settings, Home returns",
+      "steps": [
+        {"press": {"control": "swc_menu"}},
+        {"expect": {"signal": "TGT_ActiveScreen", "value": "Settings", "within": 1.0}},
+        {"press": {"control": "swc_home"}},
+        {"expect": {"signal": "TGT_ActiveScreen", "value": "Home", "within": 1.0}}
+      ]
+    }
+  ],
+  "teardown": [
+    {"set": {"Ignition": "OFF"}}
+  ]
+}

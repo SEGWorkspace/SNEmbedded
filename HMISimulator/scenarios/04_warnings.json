@@ -1,0 +1,53 @@
+{
+  "name": "Warnings and ADAS display",
+  "description": "Seatbelt chime, door-open and low-battery warnings, AEB warning shown by the target.",
+  "setup": [
+    {"set": {"Ignition": "ON", "GearPosition": "D", "SeatBeltDriver": "Fastened", "DoorFL": "Closed",
+             "BatterySoC": 80, "AebWarning": "None", "AccelPedal": 0, "BrakePedal": 0}},
+    {"wait": 0.3}
+  ],
+  "tests": [
+    {
+      "name": "Seatbelt chime above 10 km/h",
+      "steps": [
+        {"set": {"SeatBeltDriver": "Unfastened", "VehicleSpeed": 5}},
+        {"expect_stable": {"signal": "TGT_SeatbeltChime", "value": 0, "duration": 0.3}},
+        {"set": {"VehicleSpeed": 25}},
+        {"expect": {"signal": "TGT_SeatbeltChime", "value": 1, "within": 1.0}},
+        {"set": {"SeatBeltDriver": "Fastened"}},
+        {"expect": {"signal": "TGT_SeatbeltChime", "value": 0, "within": 1.0}}
+      ]
+    },
+    {
+      "name": "Door open warning",
+      "steps": [
+        {"set": {"DoorRR": "Open"}},
+        {"expect": {"signal": "TGT_DoorOpenWarning", "value": 1, "within": 1.0}},
+        {"set": {"DoorRR": "Closed"}},
+        {"expect": {"signal": "TGT_DoorOpenWarning", "value": 0, "within": 1.0}}
+      ]
+    },
+    {
+      "name": "Low battery warning below 15 %",
+      "steps": [
+        {"ramp": {"signal": "BatterySoC", "to": 12, "duration": 0.5}},
+        {"expect": {"signal": "TGT_LowBatteryWarning", "value": 1, "within": 1.0}},
+        {"set": {"BatterySoC": 60}},
+        {"expect": {"signal": "TGT_LowBatteryWarning", "value": 0, "within": 1.0}}
+      ]
+    },
+    {
+      "name": "AEB warning shown",
+      "steps": [
+        {"set": {"AebWarning": "Prewarn"}},
+        {"expect": {"signal": "TGT_AebDisplayed", "value": "Prewarn", "within": 0.5}},
+        {"set": {"AebWarning": "Brake"}},
+        {"expect": {"signal": "TGT_AebDisplayed", "value": "Brake", "within": 0.5}},
+        {"set": {"AebWarning": "None"}}
+      ]
+    }
+  ],
+  "teardown": [
+    {"set": {"VehicleSpeed": 0, "GearPosition": "P", "SeatBeltDriver": "Fastened"}}
+  ]
+}

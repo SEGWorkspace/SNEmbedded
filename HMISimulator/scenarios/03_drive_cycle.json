@@ -1,0 +1,47 @@
+{
+  "name": "Drive cycle",
+  "description": "Driver starts the car, drives off, cruises and stops. Uses the vehicle model (pedals drive speed). The setup runs before every test, so each test puts the car in the state it needs.",
+  "setup": [
+    {"set": {"Ignition": "ON", "GearPosition": "P", "ParkBrake": "Applied", "AccelPedal": 0, "BrakePedal": 0,
+             "SeatBeltDriver": "Fastened", "DoorFL": "Closed"}},
+    {"wait": 0.3}
+  ],
+  "tests": [
+    {
+      "name": "Gear shown on target",
+      "steps": [
+        {"set": {"BrakePedal": 50}},
+        {"set": {"GearPosition": "D", "ParkBrake": "Released"}},
+        {"expect": {"signal": "TGT_DisplayedGear", "value": "D", "within": 1.0}}
+      ]
+    },
+    {
+      "name": "Accelerate to 40 km/h, speed shown, parked-only lock on",
+      "steps": [
+        {"set": {"BrakePedal": 50, "GearPosition": "D", "ParkBrake": "Released"}},
+        {"wait": 0.2},
+        {"set": {"BrakePedal": 0}},
+        {"ramp": {"signal": "AccelPedal", "to": 60, "duration": 1.0}},
+        {"wait_until": {"signal": "VehicleSpeed", "op": ">=", "value": 40, "timeout": 15}},
+        {"set": {"AccelPedal": 10}},
+        {"expect": {"signal": "TGT_DisplayedSpeed", "op": ">=", "value": 38, "within": 1.0}},
+        {"expect": {"signal": "TGT_ParkedOnlyLock", "value": 1, "within": 1.0}}
+      ]
+    },
+    {
+      "name": "Brake to stop, lock released",
+      "steps": [
+        {"set": {"GearPosition": "D", "ParkBrake": "Released", "VehicleSpeed": 50}},
+        {"expect": {"signal": "TGT_ParkedOnlyLock", "value": 1, "within": 1.0}},
+        {"ramp": {"signal": "BrakePedal", "to": 80, "duration": 0.5}},
+        {"wait_until": {"signal": "VehicleSpeed", "value": 0, "timeout": 15}},
+        {"expect": {"signal": "TGT_ParkedOnlyLock", "value": 0, "within": 1.0}},
+        {"set": {"GearPosition": "P", "ParkBrake": "Applied", "BrakePedal": 0}},
+        {"expect": {"signal": "TGT_DisplayedGear", "value": "P", "within": 1.0}}
+      ]
+    }
+  ],
+  "teardown": [
+    {"set": {"AccelPedal": 0, "BrakePedal": 0, "GearPosition": "P"}}
+  ]
+}

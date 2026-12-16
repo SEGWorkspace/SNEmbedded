@@ -30,3 +30,11 @@
 
 # Debug files
 *.dSYM/
+HMISimulator/build/
+HMISimulator/build-*/
+HMISimulator/reports/
+HMISimulator/recordings/
+HMISimulator/web/node_modules/
+HMISimulator/windows/**/bin/
+HMISimulator/windows/**/obj/
+HMISimulator/java/out/
