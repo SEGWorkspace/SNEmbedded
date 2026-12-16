@@ -196,9 +196,12 @@ bool Engine::wait_for(const std::function<bool()>& pred, double timeout_s) {
 // ------------------------------------------------------------------ PDUs
 void Engine::pause_pdu(const std::string& name, bool paused) {
     db_.pdu(name);
-    std::lock_guard<std::mutex> l(mu_);
-    if (paused) paused_.insert(name);
-    else paused_.erase(name);
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        if (paused) paused_.insert(name);
+        else paused_.erase(name);
+    }
+    notify_control(name, "pause", paused);
 }
 
 bool Engine::is_paused(const std::string& name) const {
@@ -222,7 +225,50 @@ Bytes Engine::encode(const Pdu& p) {
     return d;
 }
 
-void Engine::send_pdu(const std::string& name) { transmit({&db_.pdu(name)}); }
+void Engine::send_pdu(const std::string& name) {
+    transmit({&db_.pdu(name)});
+    notify_control(name, "send", true);
+}
+
+void Engine::inject_rx(const std::string& name, const ValueMap& in, const std::string& source) {
+    const Pdu& p = db_.pdu(name);
+    ValueMap all;
+    std::vector<std::pair<std::string, double>> changed;
+    bool was_to;
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        auto& st = status_[p.name];
+        st.rx_count++;
+        st.last_rx = Clock::now();
+        was_to = st.timed_out;
+        st.timed_out = false;
+        for (auto& s : p.signals) {
+            auto it = in.find(s.name);
+            if (it != in.end()) {
+                double v = s.clamp(it->second);
+                if (values_[s.name] != v) changed.emplace_back(s.name, v);
+                values_[s.name] = v;
+            }
+            all[s.name] = values_[s.name];
+        }
+    }
+    cv_.notify_all();
+    if (was_to) {
+        std::lock_guard<std::mutex> l(lmu_);
+        for (auto& [id, cb] : timeout_listeners_) cb(p.name, false);
+    }
+    for (auto& [k, v] : changed) notify_value(k, v, "rx");
+    FrameEvent e;
+    e.ts = now();
+    e.direction = "rx";
+    e.pdu = p.name;
+    e.pdu_id = p.id;
+    e.data = encode_pdu(p, all);
+    e.transport = "connector";
+    e.source = source;
+    e.values = all;
+    emit_frame(e);
+}
 
 void Engine::resend_all() {
     std::lock_guard<std::mutex> l(mu_);
@@ -491,6 +537,19 @@ int Engine::add_timeout_listener(TimeoutListener fn) {
     timeout_listeners_[next_listener_] = std::move(fn);
     return next_listener_++;
 }
+int Engine::add_pdu_control_listener(PduControlListener fn) {
+    std::lock_guard<std::mutex> l(lmu_);
+    control_listeners_[next_listener_] = std::move(fn);
+    return next_listener_++;
+}
+void Engine::notify_control(const std::string& pdu, const std::string& action, bool flag) {
+    std::vector<PduControlListener> ls;
+    {
+        std::lock_guard<std::mutex> l(lmu_);
+        for (auto& [id, f] : control_listeners_) ls.push_back(f);
+    }
+    for (auto& f : ls) f(pdu, action, flag);
+}
 int Engine::add_rx_hook(RxHook fn) {
     std::lock_guard<std::mutex> l(lmu_);
     rx_hooks_[next_listener_] = std::move(fn);
@@ -502,6 +561,7 @@ void Engine::remove_listener(int id) {
     frame_listeners_.erase(id);
     timeout_listeners_.erase(id);
     rx_hooks_.erase(id);
+    control_listeners_.erase(id);
 }
 
 void Engine::notify_value(const std::string& s, double v, const std::string& src) {

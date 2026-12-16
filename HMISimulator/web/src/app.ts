@@ -7,7 +7,7 @@
 import { HmiApi } from "./api.js";
 import { Widget, createWidget } from "./controls.js";
 import {
-  ControlDef, Frame, Model, PduDef, SignalDef, Status, SuiteResult, TestResult, el, enumEntries, formatValue, physMax, physMin,
+  ConnectorInfo, ControlDef, Frame, Model, PduDef, SignalDef, Status, SuiteResult, TestResult, el, enumEntries, formatValue, physMax, physMin,
 } from "./model.js";
 
 const api = new HmiApi(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host || "localhost:8600"}/api/ws`);
@@ -72,6 +72,11 @@ function loadModel(m: Model) {
   for (const p of m.pdus) for (const s of p.signals) signals.set(s.name, { ...s, pdu: p.name });
   $("db-name").textContent = `${m.database.name} v${m.database.version}`;
   $("role").textContent = m.role.toUpperCase();
+  const hasConn = !!m.connector;
+  $("mapping-tab").hidden = !hasConn;
+  $("conn-name").replaceChildren(
+    ...(hasConn ? [el("span", { class: "conn-chip", title: `Vehicle data connector: HMI signals are converted to ${m.connector!.vehicle_db}` }, ` · ⇄ ${m.connector!.name} (${m.connector!.customer})`)] : []),
+  );
   buildTree();
   buildControls();
   buildFeedback();
@@ -422,8 +427,11 @@ function wireTabs() {
       document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
       document.querySelectorAll<HTMLElement>(".tab").forEach((t) => (t.hidden = t.id !== "tab-" + activeTab));
       if (activeTab === "trace") renderTrace();
+      if (activeTab === "mapping") pollMapping();
     }),
   );
+  $<HTMLInputElement>("map-filter").addEventListener("input", renderMapping);
+  $<HTMLSelectElement>("map-dir").addEventListener("change", renderMapping);
   $<HTMLInputElement>("trace-on").addEventListener("change", (e) => {
     traceOn = (e.target as HTMLInputElement).checked;
     api.request("trace", { enabled: traceOn }).catch(err);
@@ -459,6 +467,60 @@ function filterSignalTable() {
 function refreshSignalTable() {
   if (activeTab !== "signals") return;
   for (const r of sigRows) if (!r.row.hidden) r.val.textContent = formatValue(r.sig, values.get(r.sig.name));
+}
+
+// mapping: live view of the vehicle data connector (HMI signal -> conversion -> customer signal)
+let mapping: ConnectorInfo | null = null;
+let mapTimer = 0;
+async function pollMapping() {
+  clearTimeout(mapTimer);
+  if (activeTab !== "mapping" || !model?.connector) return;
+  try {
+    mapping = (await api.request("connector")).connector as ConnectorInfo;
+    renderMapping();
+  } catch (e) {
+    $("map-summary").textContent = (e as Error).message;
+  }
+  mapTimer = window.setTimeout(pollMapping, 400);
+}
+// long input lists (button encoders, bit packs) show only the active entries plus a count
+function shortList(list: ConnectorInfo["rules"][number]["from"]) {
+  if (list.length <= 4) return { shown: list, rest: 0 };
+  const active = list.filter((x) => x.value !== 0).slice(0, 4);
+  return { shown: active, rest: list.length - active.length };
+}
+function sideCell(list: ConnectorInfo["rules"][number]["from"], what: "signal" | "text") {
+  const { shown, rest } = shortList(list);
+  const items = shown.map((x) => el("span", {}, what === "signal" ? x.signal : x.text));
+  if (rest) items.push(el("span", { class: "muted", title: list.map((x) => x.signal).join(", ") }, what === "signal" ? `+${rest} more (all 0)` : ""));
+  return el("td", what === "text" ? { class: "val" } : {}, el("div", { class: "stack" }, ...items));
+}
+function renderMapping() {
+  if (!mapping) return;
+  const m = mapping;
+  $("map-summary").textContent =
+    `${m.name} v${m.version} · ${m.vehicle_db_name} · ${m.tx_updates} tx / ${m.rx_updates} rx conversions` + (m.errors ? ` · ${m.errors} errors: ${m.last_error}` : "");
+  $("map-pdus").replaceChildren(
+    ...m.vehicle_pdus.map((p) =>
+      el("span", { class: "map-pdu" + (p.paused ? " paused" : ""), title: `${p.name} ${p.id} ${p.dir.toUpperCase()}${p.paused ? " (paused)" : ""}` },
+        el("span", { class: "dot " + (p.dir === "tx" ? (p.tx ? "ok" : "warn") : p.timed_out ? "bad" : p.rx ? "ok" : "warn") }),
+        `${p.name}`, el("small", {}, ` ${p.id} ${p.dir === "tx" ? p.tx : p.rx}`)),
+    ),
+  );
+  const q = $<HTMLInputElement>("map-filter").value.toLowerCase();
+  const dir = $<HTMLSelectElement>("map-dir").value;
+  const rows = m.rules.filter((r) => (!dir || r.dir === dir) && (!q || [...r.from, ...r.to].some((x) => x.signal.toLowerCase().includes(q))));
+  $("map-body").replaceChildren(
+    ...rows.map((r) => {
+      const tx = r.dir === "tx";
+      const hmi = tx ? r.from : r.to, veh = tx ? r.to : r.from;
+      const vpdus = [...new Set(veh.map((x) => x.pdu))].join(", ");
+      const conv = el("td", { class: "arrow" }, `${tx ? "→" : "←"} ${r.kind === "direct" || r.conversion.startsWith(r.kind) ? "" : r.kind + " "}${r.conversion || "as is"}`);
+      if (r.note) conv.append(el("div", { class: "note" }, r.note));
+      return el("tr", {}, el("td", { class: "dir-" + r.dir }, r.dir.toUpperCase()), sideCell(hmi, "signal"), sideCell(hmi, "text"), conv,
+        sideCell(veh, "signal"), sideCell(veh, "text"), el("td", { class: "muted" }, vpdus));
+    }),
+  );
 }
 
 // trace

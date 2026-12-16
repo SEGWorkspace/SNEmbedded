@@ -89,6 +89,9 @@ public:
     void resend_all();             // e.g. when a peer connects
     PduStatus status(const std::string& pdu) const;
     Bytes encode(const Pdu& p);
+    // Deliver values for an RX PDU as if its frame had arrived (used by the vehicle connector):
+    // updates values, rx count, deadline monitoring and listeners. Unknown signals are ignored.
+    void inject_rx(const std::string& pdu, const ValueMap& values, const std::string& source);
 
     // ---- transports
     std::vector<Transport*> transports() const;
@@ -107,10 +110,13 @@ public:
     using FrameListener = std::function<void(const FrameEvent&)>;
     using TimeoutListener = std::function<void(const std::string& pdu, bool timed_out)>;
     using RxHook = std::function<void(Engine&, const Pdu&, const ValueMap&)>;
+    // pause_pdu / send_pdu calls, so a connector can forward them: action "pause" (flag = paused) or "send"
+    using PduControlListener = std::function<void(const std::string& pdu, const std::string& action, bool flag)>;
     int add_value_listener(ValueListener fn);
     int add_frame_listener(FrameListener fn);
     int add_timeout_listener(TimeoutListener fn);
     int add_rx_hook(RxHook fn);
+    int add_pdu_control_listener(PduControlListener fn);
     void remove_listener(int id);
 
 private:
@@ -144,6 +150,8 @@ private:
     std::map<int, FrameListener> frame_listeners_;
     std::map<int, TimeoutListener> timeout_listeners_;
     std::map<int, RxHook> rx_hooks_;
+    std::map<int, PduControlListener> control_listeners_;
+    void notify_control(const std::string& pdu, const std::string& action, bool flag);
 
     std::unique_ptr<VehicleModel> vehicle_;
     std::atomic<bool> vehicle_on_{false};

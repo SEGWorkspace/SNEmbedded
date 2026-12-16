@@ -17,12 +17,15 @@
 
 namespace hmisim {
 
+class VehicleConnector;
+
 struct ControlServerOptions {
     std::string listen = "127.0.0.1:8600";   // use 0.0.0.0:8600 to allow other PCs on the LAN
     std::string web_root;                     // folder with index.html, app.js, styles.css
     std::string scenario_dir;                 // scenarios listed in the panel
     std::string record_dir = ".";
     std::string report_dir = "reports";
+    VehicleConnector* connector = nullptr;    // set when the target is reached through a connector
 };
 
 class ControlServer {

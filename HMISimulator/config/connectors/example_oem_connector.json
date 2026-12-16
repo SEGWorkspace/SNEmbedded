@@ -1,0 +1,561 @@
+{
+  "connector": {
+    "name": "Example OEM connector",
+    "customer": "Example OEM",
+    "version": "1.0",
+    "description": "Maps the fixed Magna HMI signal set to the Example OEM vehicle network used by the Thor IVI."
+  },
+  "vehicle_db": "example_oem_vehicle.json",
+  "tx": [
+    {
+      "kind": "encode",
+      "from": [
+        "SWC_VolumeUp",
+        "SWC_VolumeDown",
+        "SWC_SeekNext",
+        "SWC_SeekPrev",
+        "SWC_Mute",
+        "SWC_Voice",
+        "SWC_Phone",
+        "SWC_Ok",
+        "SWC_Back",
+        "SWC_Menu",
+        "SWC_Home",
+        "SWC_AccOnOff",
+        "SWC_AccSpeedUp",
+        "SWC_AccSpeedDown",
+        "SWC_LaneAssist",
+        "SWC_Camera"
+      ],
+      "to": "SWS_BtnCode",
+      "codes": {
+        "SWC_VolumeUp": "VOL_UP",
+        "SWC_VolumeDown": "VOL_DOWN",
+        "SWC_SeekNext": "SEEK_UP",
+        "SWC_SeekPrev": "SEEK_DOWN",
+        "SWC_Mute": "MUTE",
+        "SWC_Voice": "VOICE",
+        "SWC_Phone": "PHONE",
+        "SWC_Ok": "OK",
+        "SWC_Back": "BACK",
+        "SWC_Menu": "MENU",
+        "SWC_Home": "HOME",
+        "SWC_AccOnOff": "ACC_MAIN",
+        "SWC_AccSpeedUp": "ACC_RES_PLUS",
+        "SWC_AccSpeedDown": "ACC_SET_MINUS",
+        "SWC_LaneAssist": "LKA",
+        "SWC_Camera": "CAMERA"
+      },
+      "none": "NONE",
+      "note": "Customer sends one button code instead of 16 bits"
+    },
+    {
+      "from": "Rotary_Position",
+      "to": "Knob_Ticks"
+    },
+    {
+      "from": "Rotary_Push",
+      "to": "Knob_Press"
+    },
+    {
+      "from": "Rotary_Tilt",
+      "to": "Knob_Dir",
+      "map": {
+        "Center": "CENTER",
+        "Up": "NORTH",
+        "Down": "SOUTH",
+        "Left": "WEST",
+        "Right": "EAST"
+      }
+    },
+    {
+      "from": "Touch_X",
+      "to": "Tch_PosX",
+      "scale": 0.0005211047420531526,
+      "note": "pixels (1920 wide) -> 0..1"
+    },
+    {
+      "from": "Touch_Y",
+      "to": "Tch_PosY",
+      "scale": 0.0013908205841446453,
+      "note": "pixels (720 high) -> 0..1"
+    },
+    {
+      "from": "Touch_State",
+      "to": "Tch_Phase",
+      "map": {
+        "Released": "UP",
+        "Pressed": "DOWN",
+        "Moving": "DRAG"
+      }
+    },
+    {
+      "from": "Touch_Display",
+      "to": "Tch_Screen",
+      "map": {
+        "Centre": "CID",
+        "Cluster": "IC",
+        "Passenger": "PAX"
+      }
+    },
+    {
+      "from": "VehicleSpeed",
+      "to": "VehSpd_Mps",
+      "unit": "km/h->m/s"
+    },
+    {
+      "from": "MotorSpeed",
+      "to": "Mot_Rpm"
+    },
+    {
+      "from": "GearPosition",
+      "to": "Gear_Sel",
+      "map": {
+        "P": "PARK",
+        "R": "REVERSE",
+        "N": "NEUTRAL",
+        "D": "DRIVE",
+        "S": "SPORT",
+        "default": "INIT"
+      }
+    },
+    {
+      "from": "AccelPedal",
+      "to": "Accel_Pos"
+    },
+    {
+      "from": "BrakePedal",
+      "to": "Brk_Pos"
+    },
+    {
+      "from": "DriveMode",
+      "to": "Drv_Mode",
+      "map": {
+        "Eco": "ECO",
+        "Normal": "COMFORT",
+        "Sport": "DYNAMIC",
+        "Snow": "WINTER"
+      }
+    },
+    {
+      "from": "BatterySoC",
+      "to": "Bat_Soc"
+    },
+    {
+      "from": "RangeKm",
+      "to": "Range_Mi",
+      "unit": "km->mi",
+      "round": 1
+    },
+    {
+      "from": "Odometer",
+      "to": "Odo_Km",
+      "round": 1
+    },
+    {
+      "from": "ChargingState",
+      "to": "Chg_State",
+      "map": {
+        "NotConnected": "IDLE",
+        "Connected": "PLUGGED",
+        "Charging": "CHARGING",
+        "Complete": "FULL",
+        "Fault": "ERROR"
+      }
+    },
+    {
+      "from": "ChargePower",
+      "to": "Chg_Pwr"
+    },
+    {
+      "kind": "pack_bits",
+      "from": [
+        "DoorFL",
+        "DoorFR",
+        "DoorRL",
+        "DoorRR",
+        "Trunk",
+        "Hood"
+      ],
+      "to": "Door_Bits"
+    },
+    {
+      "from": "Ignition",
+      "to": "Ign_State",
+      "map": {
+        "OFF": "LOCK",
+        "ACC": "ACC",
+        "ON": "RUN",
+        "START": "CRANK"
+      }
+    },
+    {
+      "from": "SeatBeltDriver",
+      "to": "Belt_Drv",
+      "map": {
+        "Unfastened": "UNBUCKLED",
+        "Fastened": "BUCKLED"
+      }
+    },
+    {
+      "from": "SeatBeltPassenger",
+      "to": "Belt_Pax",
+      "map": {
+        "Unfastened": "UNBUCKLED",
+        "Fastened": "BUCKLED"
+      }
+    },
+    {
+      "from": "ParkBrake",
+      "to": "Prk_Brk",
+      "map": {
+        "Released": 0,
+        "Applied": 1
+      }
+    },
+    {
+      "from": "TurnIndicator",
+      "to": "Turn_Ind",
+      "map": {
+        "Off": "OFF",
+        "Left": "LEFT",
+        "Right": "RIGHT"
+      }
+    },
+    {
+      "from": "Hazard",
+      "to": "Haz_Sw"
+    },
+    {
+      "from": "Headlamp",
+      "to": "Head_Lamp",
+      "map": {
+        "Off": "OFF",
+        "Auto": "AUTO",
+        "Position": "PARK",
+        "LowBeam": "LOW",
+        "HighBeam": "HIGH"
+      }
+    },
+    {
+      "from": "AmbientTemp",
+      "to": "Amb_Temp_F",
+      "unit": "degC->degF",
+      "round": 1
+    },
+    {
+      "from": "DayNight",
+      "to": "Night_Mode",
+      "map": {
+        "Day": 0,
+        "Night": 1
+      }
+    },
+    {
+      "from": "WiperMode",
+      "to": "Wiper",
+      "map": {
+        "Off": "OFF",
+        "Interval": "INT",
+        "Low": "SLOW",
+        "High": "FAST",
+        "Auto": "AUTO"
+      }
+    },
+    {
+      "from": "TempDriver",
+      "to": "Tmp_Drv_F",
+      "unit": "degC->degF",
+      "round": 0.5
+    },
+    {
+      "from": "TempPassenger",
+      "to": "Tmp_Pax_F",
+      "unit": "degC->degF",
+      "round": 0.5
+    },
+    {
+      "from": "FanLevel",
+      "to": "Fan_Lvl",
+      "scale": 1.4285714285714286,
+      "round": 1,
+      "note": "HMI fan 0..7 -> customer 0..10"
+    },
+    {
+      "from": "AcOn",
+      "to": "Ac_Req",
+      "map": {
+        "Off": 0,
+        "On": 1
+      }
+    },
+    {
+      "from": "Recirculation",
+      "to": "Recirc",
+      "map": {
+        "Off": 0,
+        "On": 1
+      }
+    },
+    {
+      "kind": "pack_bits",
+      "from": [
+        "DefrostFront",
+        "DefrostRear"
+      ],
+      "to": "Defrost_Bits"
+    },
+    {
+      "from": "ClimateAuto",
+      "to": "Clm_Auto",
+      "map": {
+        "Off": 0,
+        "On": 1
+      }
+    },
+    {
+      "from": "SeatHeatDriver",
+      "to": "SeatHeat_Drv"
+    },
+    {
+      "from": "SeatHeatPassenger",
+      "to": "SeatHeat_Pax"
+    },
+    {
+      "from": "AirDistribution",
+      "to": "Air_Dist",
+      "map": {
+        "Face": "VENT",
+        "Feet": "FLOOR",
+        "FaceFeet": "BI_LEVEL",
+        "Windshield": "DEFROST"
+      }
+    },
+    {
+      "from": "MediaSource",
+      "to": "Aud_Src",
+      "map": {
+        "Radio": "TUNER",
+        "USB": "USB",
+        "Bluetooth": "BT",
+        "Streaming": "ONLINE",
+        "Phone": "HFP"
+      }
+    },
+    {
+      "from": "MediaCommand",
+      "to": "Aud_Cmd",
+      "map": {
+        "None": "NONE",
+        "Play": "PLAY",
+        "Pause": "PAUSE",
+        "Next": "NEXT",
+        "Previous": "PREV"
+      }
+    },
+    {
+      "from": "ActiveProfile",
+      "to": "Usr_Profile",
+      "map": {
+        "Driver": "OWNER",
+        "Passenger": "PASSENGER",
+        "Valet": "VALET",
+        "Guest": "GUEST",
+        "Child": "KIDS",
+        "Admin": "SERVICE"
+      }
+    },
+    {
+      "from": "ThemeRequest",
+      "to": "Thm_Req",
+      "map": {
+        "Auto": "AUTO",
+        "Day": "LIGHT",
+        "Night": "DARK",
+        "HighContrast": "CONTRAST"
+      }
+    },
+    {
+      "from": "Units",
+      "to": "Unit_Sys",
+      "map": {
+        "Metric": "SI",
+        "Imperial": "US"
+      }
+    },
+    {
+      "from": "Language",
+      "to": "Lang_Code",
+      "map": {
+        "EN": "en-GB",
+        "DE": "de-DE",
+        "FR": "fr-FR",
+        "ES": "es-ES",
+        "IT": "it-IT",
+        "HI": "hi-IN",
+        "ZH": "zh-CN",
+        "JA": "ja-JP"
+      }
+    },
+    {
+      "from": "AccActive",
+      "to": "Acc_On",
+      "map": {
+        "Off": 0,
+        "On": 1
+      }
+    },
+    {
+      "from": "AccSetSpeed",
+      "to": "Acc_Set_Mph",
+      "unit": "km/h->mph",
+      "round": 1
+    },
+    {
+      "from": "AccTargetDetected",
+      "to": "Acc_Tgt"
+    },
+    {
+      "from": "AccTargetDistance",
+      "to": "Acc_Dist_M"
+    },
+    {
+      "from": "AebWarning",
+      "to": "Aeb_Lvl",
+      "map": {
+        "None": "NONE",
+        "Prewarn": "WARN",
+        "Brake": "BRAKE"
+      }
+    },
+    {
+      "kind": "pack_bits",
+      "from": [
+        "BsdLeft",
+        "BsdRight"
+      ],
+      "to": "Bsd_Bits"
+    },
+    {
+      "from": "LaneDepartureWarning",
+      "to": "Ldw_Side",
+      "map": {
+        "None": "NONE",
+        "Left": "LEFT",
+        "Right": "RIGHT"
+      }
+    },
+    {
+      "from": "LaneAssistActive",
+      "to": "Lka_On",
+      "map": {
+        "Off": 0,
+        "On": 1
+      }
+    },
+    {
+      "from": "SpeedLimitSign",
+      "to": "Spd_Lim_Kph"
+    },
+    {
+      "from": "TrafficLightState",
+      "to": "Tl_State",
+      "map": {
+        "None": "OFF",
+        "Red": "RED",
+        "Amber": "YELLOW",
+        "Green": "GREEN"
+      }
+    }
+  ],
+  "rx": [
+    {
+      "from": "Scr_Id",
+      "to": "TGT_ActiveScreen",
+      "map": {
+        "HOME": "Home",
+        "AUDIO": "Media",
+        "NAVI": "Navigation",
+        "HVAC": "Climate",
+        "PHONE": "Phone",
+        "SETUP": "Settings",
+        "VEHICLE": "Vehicle",
+        "RVC": "Camera"
+      }
+    },
+    {
+      "from": "Vol_Lvl",
+      "to": "TGT_Volume",
+      "clamp": [
+        0,
+        40
+      ]
+    },
+    {
+      "from": "Brt_Raw",
+      "to": "TGT_Brightness",
+      "scale": 0.39215686274509803,
+      "round": 1,
+      "note": "0..255 -> %"
+    },
+    {
+      "from": "Thm_Act",
+      "to": "TGT_Theme",
+      "map": {
+        "AUTO": "Auto",
+        "LIGHT": "Day",
+        "DARK": "Night",
+        "CONTRAST": "HighContrast"
+      }
+    },
+    {
+      "from": "Disp_Spd_Mph",
+      "to": "TGT_DisplayedSpeed",
+      "unit": "mph->km/h",
+      "round": 1
+    },
+    {
+      "from": "Disp_Gear",
+      "to": "TGT_DisplayedGear",
+      "map": {
+        "PARK": "P",
+        "REVERSE": "R",
+        "NEUTRAL": "N",
+        "DRIVE": "D",
+        "SPORT": "S",
+        "default": "P"
+      }
+    },
+    {
+      "from": "Focus_Idx",
+      "to": "TGT_RotaryFocus"
+    },
+    {
+      "from": "IVI_Alive",
+      "to": "TGT_Alive"
+    },
+    {
+      "kind": "unpack_bits",
+      "from": "Wrn_Bits",
+      "to": [
+        "TGT_SeatbeltChime",
+        "TGT_DoorOpenWarning",
+        "TGT_LowBatteryWarning",
+        "TGT_ParkedOnlyLock"
+      ]
+    },
+    {
+      "from": "Aeb_Shown",
+      "to": "TGT_AebDisplayed",
+      "map": {
+        "NONE": "None",
+        "WARN": "Prewarn",
+        "BRAKE": "Brake"
+      }
+    },
+    {
+      "from": "Tch_Ack_Cnt",
+      "to": "TGT_TouchAck"
+    }
+  ]
+}

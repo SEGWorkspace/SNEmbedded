@@ -68,6 +68,30 @@ export interface Model {
   pdus: PduDef[];
   controls: ControlDef[];
   vehicle_model: { enabled: boolean; [k: string]: unknown };
+  connector?: { name: string; customer: string; vehicle_db: string };
+}
+
+export interface ConnectorSide { signal: string; value: number; text: string; pdu: string }
+export interface ConnectorRule {
+  dir: "tx" | "rx";
+  index: number;
+  kind: string;
+  conversion: string;
+  note: string;
+  from: ConnectorSide[];
+  to: ConnectorSide[];
+}
+export interface ConnectorInfo {
+  name: string;
+  customer: string;
+  version: string;
+  vehicle_db_name: string;
+  tx_updates: number;
+  rx_updates: number;
+  errors: number;
+  last_error: string;
+  rules: ConnectorRule[];
+  vehicle_pdus: { name: string; id: string; dir: "tx" | "rx"; tx: number; rx: number; timed_out: boolean; paused: boolean }[];
 }
 
 export interface TransportStatus {
@@ -107,6 +131,7 @@ export interface Status {
   recording: string;
   transports: TransportStatus[];
   pdus: PduStatus[];
+  connector?: { name: string; customer: string; tx_updates: number; rx_updates: number; errors: number; last_error: string };
 }
 
 export interface Frame {

@@ -1,5 +1,8 @@
 #include "hmisim/ecu_rules.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -39,7 +42,12 @@ bool EcuRules::cond(const Json& g) const {
 void EcuRules::apply(const Json& set) {
     if (!set.is_object()) return;
     for (auto& [k, x] : set.as_object()) {
-        if (x.is_object() && x.contains("add")) e_.set(k, Json(e_.get(k) + x.num("add")), "ecu");
+        if (x.is_object() && x.contains("bit")) {   // {"bit": n, "value": 0|1}: change one bit of a bitfield
+            auto cur = static_cast<uint64_t>(std::llround(std::max(0.0, e_.get(k))));
+            uint64_t mask = uint64_t{1} << x.integer("bit");
+            cur = x.num("value", 1) != 0 ? (cur | mask) : (cur & ~mask);
+            e_.set(k, Json(static_cast<double>(cur)), "ecu");
+        } else if (x.is_object() && x.contains("add")) e_.set(k, Json(e_.get(k) + x.num("add")), "ecu");
         else if (x.is_object() && x.contains("copy")) e_.set(k, Json(e_.get(x.str("copy"))), "ecu");
         else e_.set(k, x, "ecu");
     }

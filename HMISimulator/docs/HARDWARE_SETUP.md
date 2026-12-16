@@ -43,6 +43,14 @@ line or in the Target dialog of the panel or app.
 After you change the database, regenerate the C tables with
 `hmisim export-c -o target/c/generated`.
 
+### Thor with a customer signal set
+
+If the Thor software expects the customer's own PDUs and signal names instead of the
+simulator's, keep everything above and add a connector profile:
+`hmisim run --connector customer_connector.json --remote <thor-ip>:<port>`. The
+`--remote`/`--listen` options then set the customer link. See
+[VEHICLE_CONNECTOR.md](VEHICLE_CONNECTOR.md).
+
 ## Windows PC to real hardware
 
 Same as Linux. Run `hmisim.exe run --remote ...`, or use **Start local engine…** in

@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "hmisim/connector.hpp"
 #include "hmisim/control_server.hpp"
 #include "hmisim/ecu_rules.hpp"
 #include "hmisim/engine.hpp"
@@ -547,6 +548,168 @@ TEST(c_export) {
     std::string h(buf, n);
     CHECK(h.find("#define HMI_PDU_CMD_ID 0x10u") != std::string::npos);
     CHECK(h.find("#define HMI_GEAR_D 3") != std::string::npos);
+}
+
+// ------------------------------------------------------------------ vehicle data connector
+static MapRule rule_from(const std::string& json, const std::string& dir = "tx") {
+    Json j = Json::parse(std::string(R"({"connector": {"name": "t"}, "vehicle_db": "v.json", ")") + dir + R"(": [)" + json + "]}");
+    auto p = ConnectorProfile::from_json(j, "");
+    return dir == "tx" ? p.tx.at(0) : p.rx.at(0);
+}
+
+TEST(connector_units_and_steps) {
+    CHECK_NEAR(convert_unit("km/h->m/s", 36), 10);
+    CHECK_NEAR(convert_unit("m/s->km/h", 10), 36);
+    CHECK_NEAR(convert_unit("degC->degF", 100), 212);
+    CHECK_NEAR(convert_unit("degF->degC", 32), 0);
+    CHECK(std::fabs(convert_unit("km->mi", 100) - 62.137119) < 1e-5);
+    THROWS(convert_unit("km->parsec", 1));
+    auto db = small_db();
+    std::map<std::string, double> v{{"Speed", 100}, {"Gear", 1}, {"Btn", 1}, {"Temp", 0}, {"Vol", 0}};
+    auto get = [&](const std::string& n) { return v.at(n); };
+    // unit + round
+    auto out = evaluate_rule(rule_from(R"({"from": "Speed", "to": "Temp", "unit": "km/h->m/s", "round": 0.5})"), db, db, get);
+    CHECK(out.size() == 1 && out[0].first == "Temp");
+    CHECK_NEAR(out[0].second, 28);   // 27.78 -> 28.0 (step 0.5)
+    // map by label, destination label resolved by the destination signal
+    out = evaluate_rule(rule_from(R"({"from": "Gear", "to": "Screen", "map": {"R": "Settings", "default": "Home"}})"), db, db, get);
+    CHECK_NEAR(out[0].second, 5);
+    v["Gear"] = 3;
+    out = evaluate_rule(rule_from(R"({"from": "Gear", "to": "Screen", "map": {"R": "Settings", "default": "Home"}})"), db, db, get);
+    CHECK_NEAR(out[0].second, 0);
+    // explicit convert order, lookup, clamp, invert, threshold
+    out = evaluate_rule(rule_from(R"({"from": "Speed", "to": "Vol", "convert": [{"lookup": [[0, 0], [200, 40]]}, {"clamp": [0, 30]}]})"), db, db, get);
+    CHECK_NEAR(out[0].second, 20);
+    out = evaluate_rule(rule_from(R"({"from": "Btn", "to": "Btn", "invert": true})"), db, db, get);
+    CHECK_NEAR(out[0].second, 0);
+    out = evaluate_rule(rule_from(R"({"from": "Speed", "to": "Btn", "threshold": 50})"), db, db, get);
+    CHECK_NEAR(out[0].second, 1);
+    // encode / decode / pack / unpack / const
+    MapRule enc = rule_from(R"({"kind": "encode", "from": ["Btn", "Gear"], "to": "Vol", "codes": {"Btn": 7, "Gear": 9}, "none": 0})");
+    out = evaluate_rule(enc, db, db, get);
+    CHECK_NEAR(out[0].second, 7);   // first active wins
+    v["Btn"] = 0;
+    v["Gear"] = 0;
+    out = evaluate_rule(enc, db, db, get);
+    CHECK_NEAR(out[0].second, 0);
+    v["Vol"] = 9;
+    out = evaluate_rule(rule_from(R"({"kind": "decode", "from": "Vol", "to": ["Btn", "Gear"], "codes": {"Btn": 7, "Gear": 9}})"), db, db, get);
+    CHECK(out.size() == 2 && out[0].second == 0 && out[1].second == 1);
+    v["Btn"] = 1;
+    v["Gear"] = 1;
+    out = evaluate_rule(rule_from(R"({"kind": "pack_bits", "from": ["Btn", "Gear"], "to": "Vol"})"), db, db, get);
+    CHECK_NEAR(out[0].second, 3);
+    v["Vol"] = 2;
+    out = evaluate_rule(rule_from(R"({"kind": "unpack_bits", "from": "Vol", "to": ["Btn", "Gear"]})"), db, db, get);
+    CHECK(out[0].second == 0 && out[1].second == 1);
+    out = evaluate_rule(rule_from(R"({"kind": "const", "to": "Vol", "value": 12})"), db, db, get);
+    CHECK_NEAR(out[0].second, 12);
+    THROWS(rule_from(R"({"kind": "teleport", "from": "Btn", "to": "Vol"})"));
+}
+
+static bool has_issue(const std::vector<ConnectorIssue>& is, const std::string& level, const std::string& text) {
+    for (auto& i : is)
+        if (i.level == level && i.message.find(text) != std::string::npos) return true;
+    return false;
+}
+
+TEST(connector_check_finds_problems) {
+    auto db = small_db();
+    auto p = ConnectorProfile::from_json(Json::parse(R"({"connector": {"name": "t"}, "vehicle_db": "v.json",
+      "tx": [{"from": "Nope", "to": "Vol"},
+             {"from": "Speed", "to": "Speed"}, {"from": "Temp", "to": "Speed"},
+             {"from": "Gear", "to": "Screen", "map": {"P": "Garage"}},
+             {"from": "Speed", "to": "Cnt"}],
+      "rx": [{"from": "Speed", "to": "Vol"}]})"), "");
+    auto is = p.check(db, db);
+    CHECK(has_issue(is, "error", "Nope"));
+    CHECK(has_issue(is, "error", "Garage"));
+    CHECK(has_issue(is, "warning", "also written by"));
+    CHECK(has_issue(is, "warning", "E2E"));
+    CHECK(has_issue(is, "error", "goes the other way"));   // tx rule writes Vol, a vehicle rx signal
+    // the shipped example profile is clean
+    auto ex = ConnectorProfile::load(src("config/connectors/example_oem_connector.json"));
+    auto hmi = SignalDatabase::load(src("config/magna_hmi.json"));
+    auto veh = SignalDatabase::load(ex.vehicle_db);
+    int errors = 0;
+    for (auto& i : ex.check(hmi, veh)) errors += i.level == "error";
+    CHECK(errors == 0);
+    // generated starting profile parses and references the vehicle database
+    Json g = generate_profile(hmi, veh, "example_oem_vehicle.json");
+    CHECK(g["vehicle_db"].as_string() == "example_oem_vehicle.json");
+    CHECK(ConnectorProfile::from_json(g, "").name.size() > 0);
+}
+
+// HMI engine (canonical DB, internal link) -> connector -> vehicle engine == loopback == fake OEM ECU
+struct ConnectorRig {
+    std::unique_ptr<Engine> hmi, vehicle, ecu;
+    std::unique_ptr<VehicleConnector> conn;
+    std::unique_ptr<EcuRules> rules;
+    ConnectorRig() {
+        auto prof = ConnectorProfile::load(src("config/connectors/example_oem_connector.json"));
+        auto hdb = SignalDatabase::load(src("config/magna_hmi.json"));
+        hdb.vehicle_model.enabled = false;
+        TransportConfig link;
+        link.name = "connector";
+        link.type = "internal";
+        hdb.transports = {link};
+        for (auto& p : hdb.pdus) p.transport.clear();
+        auto vdb = SignalDatabase::load(prof.vehicle_db);
+        auto edb = SignalDatabase::load(prof.vehicle_db);
+        auto ta = std::make_unique<LoopbackTransport>(TransportConfig{});
+        auto tb = std::make_unique<LoopbackTransport>(TransportConfig{});
+        LoopbackTransport::link(*ta, *tb);
+        std::vector<std::unique_ptr<Transport>> va, vb;
+        va.push_back(std::move(ta));
+        vb.push_back(std::move(tb));
+        hmi = std::make_unique<Engine>(std::move(hdb), Role::Hmi);
+        vehicle = std::make_unique<Engine>(std::move(vdb), Role::Hmi, std::move(va));
+        ecu = std::make_unique<Engine>(std::move(edb), Role::Target, std::move(vb));
+        rules = std::make_unique<EcuRules>(*ecu, EcuRules::load_rules(prof.vehicle_db));
+        conn = std::make_unique<VehicleConnector>(*hmi, *vehicle, std::move(prof));
+        ecu->start();
+        vehicle->start();
+        hmi->start();
+    }
+    ~ConnectorRig() {
+        hmi->stop();
+        vehicle->stop();
+        ecu->stop();
+    }
+};
+
+TEST(connector_end_to_end) {
+    ConnectorRig r;
+    // tx: canonical names and units in, customer names and units on the wire
+    r.hmi->set("VehicleSpeed", Json(100), "test");
+    r.hmi->set("GearPosition", Json("D"), "test");
+    r.hmi->set("Ignition", Json("ON"), "test");
+    CHECK(r.ecu->wait_for([&] { return std::fabs(r.ecu->get("VehSpd_Mps") - 27.78) < 0.01; }, 0.5));
+    CHECK(r.ecu->wait_for([&] { return r.ecu->db().signal("Gear_Sel").format(r.ecu->get("Gear_Sel")) == "DRIVE"; }, 0.5));
+    // rx: the ECU mirrors speed (mph) and gear back; the HMI sees km/h and its own labels
+    CHECK(r.hmi->wait_for([&] { return std::fabs(r.hmi->get("TGT_DisplayedSpeed") - 100) < 0.6; }, 1.0));
+    CHECK(r.hmi->wait_for([&] { return r.hmi->db().signal("TGT_DisplayedGear").format(r.hmi->get("TGT_DisplayedGear")) == "D"; }, 1.0));
+    // button press: encoded to a code, the ECU raises the volume, the HMI sees TGT_Volume
+    double vol0 = r.hmi->get("TGT_Volume");
+    r.hmi->press("SWC_VolumeUp", 0.08);
+    CHECK(r.hmi->wait_for([&] { return r.hmi->get("TGT_Volume") >= vol0 + 1; }, 1.0));
+    // bits: an open door lands in Door_Bits and comes back as TGT_DoorOpenWarning
+    r.hmi->set("DoorRR", Json(1), "test");
+    CHECK(r.ecu->wait_for([&] { return r.ecu->get("Door_Bits") == 8; }, 0.5));
+    CHECK(r.hmi->wait_for([&] { return r.hmi->get("TGT_DoorOpenWarning") == 1; }, 1.0));
+    // pause on an HMI PDU pauses the vehicle PDUs it feeds
+    auto fed = r.conn->vehicle_pdus_for("VehicleSpeed");
+    CHECK(!fed.empty());
+    std::string hpdu = r.hmi->db().signal("VehicleSpeed").pdu;
+    r.hmi->pause_pdu(hpdu, true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    auto n0 = r.vehicle->status(fed[0]).tx_count;
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    CHECK(r.vehicle->status(fed[0]).tx_count == n0);
+    r.hmi->pause_pdu(hpdu, false);
+    CHECK(r.vehicle->wait_for([&] { return r.vehicle->status(fed[0]).tx_count > n0; }, 0.5));
+    auto st = r.conn->stats();
+    CHECK(st["tx_updates"].as_number() > 0 && st["rx_updates"].as_number() > 0 && st["errors"].as_number() == 0);
 }
 
 int main(int argc, char** argv) {

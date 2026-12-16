@@ -758,6 +758,7 @@ std::unique_ptr<Transport> create_transport(const TransportConfig& cfg) {
     if (cfg.type == "websocket_server") return std::make_unique<WebSocketTransport>(cfg, true);
     if (cfg.type == "websocket_client") return std::make_unique<WebSocketTransport>(cfg, false);
     if (cfg.type == "loopback") return std::make_unique<LoopbackTransport>(cfg);
+    if (cfg.type == "internal") return std::make_unique<InternalTransport>(cfg);
     throw DatabaseError("Unknown transport type '" + cfg.type + "'");
 }
 

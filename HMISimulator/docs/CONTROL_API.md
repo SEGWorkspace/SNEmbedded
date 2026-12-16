@@ -46,15 +46,21 @@ or `{"type": "reply", "id": 7, "ok": false, "error": "..."}`. `id` is optional a
 | `record_stop` | | `file`, `frames` |
 | `replay` | `file`, `speed` (1.0), `direction` (`tx`, `rx`, `all`) | |
 | `replay_stop` | | |
+| `connector` | | `connector`: `name`, `customer`, `version`, `vehicle_db_name`, `tx_updates`, `rx_updates`, `errors`, `last_error`, `rules[]` (`dir`, `kind`, `conversion`, `note`, `from[]`/`to[]` with live `signal`, `value`, `text`, `pdu`), `vehicle_pdus[]`. Errors when the engine runs without `--connector`. |
 
 Values are physical. Enum signals accept labels (`"D"`) as well as numbers.
+
+With `--connector`, every request still uses the fixed HMI signal names. `model.connector`
+names the profile; `model.transports`, `status.transports` and `configure_transports` refer
+to the customer (vehicle) link plus the HMI feed transports. See
+[VEHICLE_CONNECTOR.md](VEHICLE_CONNECTOR.md).
 
 ## Events (pushed by the engine)
 
 | type | When | Fields |
 |---|---|---|
 | `values` | every 50 ms, if something changed | `values: {Sig: number}` (changed signals only) |
-| `status` | every 500 ms | `running`, `role`, `uptime`, `vehicle_model`, `scenario_running`, `replay_running`, `recording`, `transports[]` (tx/rx frames and bytes, errors, connected), `pdus[]` (tx, rx, timed_out, e2e_errors, paused) |
+| `status` | every 500 ms | `running`, `role`, `uptime`, `vehicle_model`, `scenario_running`, `replay_running`, `recording`, `transports[]` (tx/rx frames and bytes, errors, connected), `pdus[]` (tx, rx, timed_out, e2e_errors, paused), and with a connector `connector` (name, customer, tx_updates, rx_updates, errors, last_error) |
 | `frames` | with trace on | `frames: [{t, dir, pdu, id, data (hex), transport, source, e2e_ok}]` |
 | `timeout` | an RX PDU stops or resumes | `pdu`, `timed_out` |
 | `scenario_log` | each scenario step | `test`, `t`, `text`, `ok` (true, false or null) |

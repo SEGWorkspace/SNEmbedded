@@ -40,7 +40,8 @@ add_library(hmisim_core STATIC
   engine/src/engine.cpp
   engine/src/scenario.cpp
   engine/src/control_server.cpp
-  engine/src/ecu_rules.cpp)
+  engine/src/ecu_rules.cpp
+  engine/src/connector.cpp)
 target_include_directories(hmisim_core PUBLIC engine/include)
 target_compile_options(hmisim_core PRIVATE ${HMISIM_WARN})
 target_link_libraries(hmisim_core PUBLIC Threads::Threads)

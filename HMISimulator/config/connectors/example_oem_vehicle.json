@@ -1,0 +1,1015 @@
+{
+  "database": {
+    "name": "Example OEM vehicle network",
+    "version": "2.3",
+    "description": "Fictional customer layout used to demonstrate the vehicle data connector. Thor-side IVI uses these PDUs."
+  },
+  "transports": [
+    {
+      "name": "thor",
+      "type": "udp",
+      "protocol": "soad",
+      "remote": "127.0.0.1:50000",
+      "listen": "0.0.0.0:50001",
+      "bundle": true
+    }
+  ],
+  "pdus": [
+    {
+      "name": "SWS_Status",
+      "id": "0x3A0",
+      "length": 4,
+      "direction": "tx",
+      "cycle_ms": 20,
+      "description": "Steering-wheel switch status (one active button code)",
+      "e2e": {
+        "counter_signal": "SWS_AliveCtr",
+        "crc_signal": "SWS_Chks",
+        "data_id": 928
+      },
+      "signals": [
+        {
+          "name": "SWS_Chks",
+          "start_bit": 0,
+          "length": 8,
+          "description": "CRC-8 SAE J1850"
+        },
+        {
+          "name": "SWS_AliveCtr",
+          "start_bit": 8,
+          "length": 4
+        },
+        {
+          "name": "SWS_BtnCode",
+          "start_bit": 16,
+          "length": 8,
+          "enum": {
+            "0": "NONE",
+            "1": "VOL_UP",
+            "2": "VOL_DOWN",
+            "3": "SEEK_UP",
+            "4": "SEEK_DOWN",
+            "5": "MUTE",
+            "6": "VOICE",
+            "7": "PHONE",
+            "8": "OK",
+            "9": "BACK",
+            "10": "MENU",
+            "11": "HOME",
+            "12": "ACC_MAIN",
+            "13": "ACC_RES_PLUS",
+            "14": "ACC_SET_MINUS",
+            "15": "LKA",
+            "16": "CAMERA"
+          },
+          "description": "Currently pressed button"
+        }
+      ]
+    },
+    {
+      "name": "CCM_Knob",
+      "id": "0x3A1",
+      "length": 4,
+      "direction": "tx",
+      "cycle_ms": 100,
+      "description": "Central control knob",
+      "signals": [
+        {
+          "name": "Knob_Ticks",
+          "start_bit": 0,
+          "length": 8,
+          "description": "Detent counter, wraps"
+        },
+        {
+          "name": "Knob_Press",
+          "start_bit": 8,
+          "length": 1
+        },
+        {
+          "name": "Knob_Dir",
+          "start_bit": 9,
+          "length": 3,
+          "enum": {
+            "0": "CENTER",
+            "1": "NORTH",
+            "2": "SOUTH",
+            "3": "WEST",
+            "4": "EAST"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TCH_Event",
+      "id": "0x3A2",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 0,
+      "description": "Touch event, normalised coordinates",
+      "signals": [
+        {
+          "name": "Tch_PosX",
+          "start_bit": 0,
+          "length": 16,
+          "factor": 1.5259021896696422e-05,
+          "unit": "ratio",
+          "maximum": 1
+        },
+        {
+          "name": "Tch_PosY",
+          "start_bit": 16,
+          "length": 16,
+          "factor": 1.5259021896696422e-05,
+          "unit": "ratio",
+          "maximum": 1
+        },
+        {
+          "name": "Tch_Phase",
+          "start_bit": 32,
+          "length": 2,
+          "enum": {
+            "0": "UP",
+            "1": "DOWN",
+            "2": "DRAG"
+          }
+        },
+        {
+          "name": "Tch_Screen",
+          "start_bit": 34,
+          "length": 2,
+          "enum": {
+            "0": "CID",
+            "1": "IC",
+            "2": "PAX"
+          }
+        }
+      ]
+    },
+    {
+      "name": "VEH_Dynamics",
+      "id": "0x1F0",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 10,
+      "send_on_change": false,
+      "description": "Speed, motor, gear, pedals",
+      "signals": [
+        {
+          "name": "VehSpd_Mps",
+          "start_bit": 7,
+          "length": 16,
+          "byte_order": "motorola",
+          "factor": 0.01,
+          "unit": "m/s",
+          "maximum": 90,
+          "vss": "Vehicle.Speed"
+        },
+        {
+          "name": "Mot_Rpm",
+          "start_bit": 16,
+          "length": 16,
+          "value_type": "signed",
+          "unit": "rpm"
+        },
+        {
+          "name": "Gear_Sel",
+          "start_bit": 32,
+          "length": 3,
+          "enum": {
+            "0": "INIT",
+            "1": "PARK",
+            "2": "REVERSE",
+            "3": "NEUTRAL",
+            "4": "DRIVE",
+            "5": "SPORT"
+          },
+          "initial": 1
+        },
+        {
+          "name": "Accel_Pos",
+          "start_bit": 40,
+          "length": 8,
+          "factor": 0.4,
+          "unit": "%",
+          "maximum": 100
+        },
+        {
+          "name": "Brk_Pos",
+          "start_bit": 48,
+          "length": 8,
+          "factor": 0.4,
+          "unit": "%",
+          "maximum": 100
+        },
+        {
+          "name": "Drv_Mode",
+          "start_bit": 56,
+          "length": 2,
+          "enum": {
+            "0": "COMFORT",
+            "1": "ECO",
+            "2": "DYNAMIC",
+            "3": "WINTER"
+          }
+        }
+      ]
+    },
+    {
+      "name": "VEH_Energy",
+      "id": "0x1F1",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 100,
+      "description": "Battery and trip",
+      "signals": [
+        {
+          "name": "Bat_Soc",
+          "start_bit": 0,
+          "length": 8,
+          "factor": 0.5,
+          "unit": "%",
+          "maximum": 100,
+          "initial": 80
+        },
+        {
+          "name": "Range_Mi",
+          "start_bit": 8,
+          "length": 12,
+          "unit": "mi"
+        },
+        {
+          "name": "Odo_Km",
+          "start_bit": 20,
+          "length": 24,
+          "unit": "km"
+        },
+        {
+          "name": "Chg_State",
+          "start_bit": 44,
+          "length": 3,
+          "enum": {
+            "0": "IDLE",
+            "1": "PLUGGED",
+            "2": "CHARGING",
+            "3": "FULL",
+            "7": "ERROR"
+          }
+        },
+        {
+          "name": "Chg_Pwr",
+          "start_bit": 47,
+          "length": 10,
+          "factor": 0.5,
+          "unit": "kW"
+        }
+      ]
+    },
+    {
+      "name": "VEH_Body",
+      "id": "0x2B0",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 100,
+      "description": "Body status",
+      "signals": [
+        {
+          "name": "Door_Bits",
+          "start_bit": 0,
+          "length": 6,
+          "description": "bit0 FL, bit1 FR, bit2 RL, bit3 RR, bit4 trunk, bit5 hood"
+        },
+        {
+          "name": "Ign_State",
+          "start_bit": 8,
+          "length": 2,
+          "enum": {
+            "0": "LOCK",
+            "1": "ACC",
+            "2": "RUN",
+            "3": "CRANK"
+          }
+        },
+        {
+          "name": "Belt_Drv",
+          "start_bit": 10,
+          "length": 1,
+          "enum": {
+            "0": "UNBUCKLED",
+            "1": "BUCKLED"
+          },
+          "initial": 1
+        },
+        {
+          "name": "Belt_Pax",
+          "start_bit": 11,
+          "length": 1,
+          "enum": {
+            "0": "UNBUCKLED",
+            "1": "BUCKLED"
+          },
+          "initial": 1
+        },
+        {
+          "name": "Prk_Brk",
+          "start_bit": 12,
+          "length": 1,
+          "initial": 1
+        },
+        {
+          "name": "Turn_Ind",
+          "start_bit": 13,
+          "length": 2,
+          "enum": {
+            "0": "OFF",
+            "1": "LEFT",
+            "2": "RIGHT"
+          }
+        },
+        {
+          "name": "Haz_Sw",
+          "start_bit": 15,
+          "length": 1
+        },
+        {
+          "name": "Head_Lamp",
+          "start_bit": 16,
+          "length": 3,
+          "enum": {
+            "0": "OFF",
+            "1": "AUTO",
+            "2": "PARK",
+            "3": "LOW",
+            "4": "HIGH"
+          }
+        },
+        {
+          "name": "Amb_Temp_F",
+          "start_bit": 24,
+          "length": 8,
+          "value_type": "signed",
+          "unit": "°F",
+          "initial": 75
+        },
+        {
+          "name": "Night_Mode",
+          "start_bit": 32,
+          "length": 1
+        },
+        {
+          "name": "Wiper",
+          "start_bit": 33,
+          "length": 3,
+          "enum": {
+            "0": "OFF",
+            "1": "INT",
+            "2": "SLOW",
+            "3": "FAST",
+            "4": "AUTO"
+          }
+        }
+      ]
+    },
+    {
+      "name": "CLM_Request",
+      "id": "0x2C0",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 200,
+      "description": "Climate request (°F, fan 0..10)",
+      "signals": [
+        {
+          "name": "Tmp_Drv_F",
+          "start_bit": 0,
+          "length": 8,
+          "factor": 0.5,
+          "offset": 50,
+          "unit": "°F",
+          "initial": 72
+        },
+        {
+          "name": "Tmp_Pax_F",
+          "start_bit": 8,
+          "length": 8,
+          "factor": 0.5,
+          "offset": 50,
+          "unit": "°F",
+          "initial": 72
+        },
+        {
+          "name": "Fan_Lvl",
+          "start_bit": 16,
+          "length": 4,
+          "maximum": 10
+        },
+        {
+          "name": "Ac_Req",
+          "start_bit": 20,
+          "length": 1
+        },
+        {
+          "name": "Recirc",
+          "start_bit": 21,
+          "length": 1
+        },
+        {
+          "name": "Defrost_Bits",
+          "start_bit": 22,
+          "length": 2,
+          "description": "bit0 front, bit1 rear"
+        },
+        {
+          "name": "Clm_Auto",
+          "start_bit": 24,
+          "length": 1
+        },
+        {
+          "name": "SeatHeat_Drv",
+          "start_bit": 25,
+          "length": 2
+        },
+        {
+          "name": "SeatHeat_Pax",
+          "start_bit": 27,
+          "length": 2
+        },
+        {
+          "name": "Air_Dist",
+          "start_bit": 29,
+          "length": 2,
+          "enum": {
+            "0": "VENT",
+            "1": "FLOOR",
+            "2": "BI_LEVEL",
+            "3": "DEFROST"
+          }
+        }
+      ]
+    },
+    {
+      "name": "AUD_Request",
+      "id": "0x2D0",
+      "length": 2,
+      "direction": "tx",
+      "cycle_ms": 0,
+      "description": "Audio source and command",
+      "signals": [
+        {
+          "name": "Aud_Src",
+          "start_bit": 0,
+          "length": 3,
+          "enum": {
+            "0": "TUNER",
+            "1": "USB",
+            "2": "BT",
+            "3": "ONLINE",
+            "4": "HFP"
+          }
+        },
+        {
+          "name": "Aud_Cmd",
+          "start_bit": 3,
+          "length": 3,
+          "enum": {
+            "0": "NONE",
+            "1": "PLAY",
+            "2": "PAUSE",
+            "3": "NEXT",
+            "4": "PREV"
+          }
+        }
+      ]
+    },
+    {
+      "name": "USR_Prefs",
+      "id": "0x2D1",
+      "length": 4,
+      "direction": "tx",
+      "cycle_ms": 500,
+      "description": "User preferences",
+      "signals": [
+        {
+          "name": "Usr_Profile",
+          "start_bit": 0,
+          "length": 3,
+          "enum": {
+            "1": "OWNER",
+            "2": "PASSENGER",
+            "3": "VALET",
+            "4": "GUEST",
+            "5": "KIDS",
+            "6": "SERVICE"
+          },
+          "initial": 1
+        },
+        {
+          "name": "Thm_Req",
+          "start_bit": 3,
+          "length": 2,
+          "enum": {
+            "0": "AUTO",
+            "1": "LIGHT",
+            "2": "DARK",
+            "3": "CONTRAST"
+          }
+        },
+        {
+          "name": "Unit_Sys",
+          "start_bit": 5,
+          "length": 1,
+          "enum": {
+            "0": "SI",
+            "1": "US"
+          }
+        },
+        {
+          "name": "Lang_Code",
+          "start_bit": 8,
+          "length": 8,
+          "enum": {
+            "1": "en-GB",
+            "2": "de-DE",
+            "3": "fr-FR",
+            "4": "es-ES",
+            "5": "it-IT",
+            "6": "hi-IN",
+            "7": "zh-CN",
+            "8": "ja-JP"
+          },
+          "initial": 1
+        }
+      ]
+    },
+    {
+      "name": "ADAS_Info",
+      "id": "0x3B0",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 50,
+      "description": "Driver assistance state",
+      "signals": [
+        {
+          "name": "Acc_On",
+          "start_bit": 0,
+          "length": 1
+        },
+        {
+          "name": "Acc_Set_Mph",
+          "start_bit": 1,
+          "length": 8,
+          "unit": "mph"
+        },
+        {
+          "name": "Acc_Tgt",
+          "start_bit": 9,
+          "length": 1
+        },
+        {
+          "name": "Acc_Dist_M",
+          "start_bit": 10,
+          "length": 8,
+          "factor": 0.5,
+          "unit": "m"
+        },
+        {
+          "name": "Aeb_Lvl",
+          "start_bit": 18,
+          "length": 2,
+          "enum": {
+            "0": "NONE",
+            "1": "WARN",
+            "2": "BRAKE"
+          }
+        },
+        {
+          "name": "Bsd_Bits",
+          "start_bit": 20,
+          "length": 2,
+          "description": "bit0 left, bit1 right"
+        },
+        {
+          "name": "Ldw_Side",
+          "start_bit": 22,
+          "length": 2,
+          "enum": {
+            "0": "NONE",
+            "1": "LEFT",
+            "2": "RIGHT"
+          }
+        },
+        {
+          "name": "Lka_On",
+          "start_bit": 24,
+          "length": 1
+        },
+        {
+          "name": "Spd_Lim_Kph",
+          "start_bit": 25,
+          "length": 8,
+          "unit": "km/h"
+        },
+        {
+          "name": "Tl_State",
+          "start_bit": 33,
+          "length": 2,
+          "enum": {
+            "0": "OFF",
+            "1": "RED",
+            "2": "YELLOW",
+            "3": "GREEN"
+          }
+        }
+      ]
+    },
+    {
+      "name": "IVI_Display",
+      "id": "0x4A0",
+      "length": 8,
+      "direction": "rx",
+      "cycle_ms": 100,
+      "timeout_ms": 500,
+      "description": "What the IVI shows",
+      "e2e": {
+        "counter_signal": "IVI_Alive",
+        "crc_signal": "IVI_Crc",
+        "data_id": 1184
+      },
+      "signals": [
+        {
+          "name": "IVI_Crc",
+          "start_bit": 0,
+          "length": 8
+        },
+        {
+          "name": "IVI_Alive",
+          "start_bit": 8,
+          "length": 4
+        },
+        {
+          "name": "Scr_Id",
+          "start_bit": 16,
+          "length": 8,
+          "enum": {
+            "16": "HOME",
+            "17": "AUDIO",
+            "18": "NAVI",
+            "19": "HVAC",
+            "20": "PHONE",
+            "21": "SETUP",
+            "22": "VEHICLE",
+            "23": "RVC"
+          },
+          "initial": 16
+        },
+        {
+          "name": "Vol_Lvl",
+          "start_bit": 24,
+          "length": 6,
+          "initial": 10
+        },
+        {
+          "name": "Brt_Raw",
+          "start_bit": 32,
+          "length": 8,
+          "initial": 204,
+          "description": "0..255"
+        },
+        {
+          "name": "Thm_Act",
+          "start_bit": 40,
+          "length": 2,
+          "enum": {
+            "0": "AUTO",
+            "1": "LIGHT",
+            "2": "DARK",
+            "3": "CONTRAST"
+          }
+        },
+        {
+          "name": "Disp_Spd_Mph",
+          "start_bit": 42,
+          "length": 12,
+          "factor": 0.1,
+          "unit": "mph"
+        },
+        {
+          "name": "Disp_Gear",
+          "start_bit": 54,
+          "length": 3,
+          "enum": {
+            "0": "INIT",
+            "1": "PARK",
+            "2": "REVERSE",
+            "3": "NEUTRAL",
+            "4": "DRIVE",
+            "5": "SPORT"
+          },
+          "initial": 1
+        },
+        {
+          "name": "Focus_Idx",
+          "start_bit": 57,
+          "length": 7,
+          "description": "0..127"
+        }
+      ]
+    },
+    {
+      "name": "IVI_Alerts",
+      "id": "0x4A1",
+      "length": 4,
+      "direction": "rx",
+      "cycle_ms": 100,
+      "timeout_ms": 500,
+      "description": "Warnings shown by the IVI",
+      "signals": [
+        {
+          "name": "Wrn_Bits",
+          "start_bit": 0,
+          "length": 4,
+          "description": "bit0 belt chime, bit1 door open, bit2 low battery, bit3 parked-only lock"
+        },
+        {
+          "name": "Aeb_Shown",
+          "start_bit": 4,
+          "length": 2,
+          "enum": {
+            "0": "NONE",
+            "1": "WARN",
+            "2": "BRAKE"
+          }
+        },
+        {
+          "name": "Tch_Ack_Cnt",
+          "start_bit": 8,
+          "length": 8
+        }
+      ]
+    }
+  ],
+  "controls": [],
+  "ecu_rules": [
+    {
+      "on": {
+        "signal": "SWS_BtnCode",
+        "edge": "change",
+        "value": "VOL_UP"
+      },
+      "if": {
+        "signal": "Ign_State",
+        "op": "in",
+        "value": [
+          "ACC",
+          "RUN"
+        ]
+      },
+      "set": {
+        "Vol_Lvl": {
+          "add": 1
+        }
+      }
+    },
+    {
+      "on": {
+        "signal": "SWS_BtnCode",
+        "edge": "change",
+        "value": "VOL_DOWN"
+      },
+      "if": {
+        "signal": "Ign_State",
+        "op": "in",
+        "value": [
+          "ACC",
+          "RUN"
+        ]
+      },
+      "set": {
+        "Vol_Lvl": {
+          "add": -1
+        }
+      }
+    },
+    {
+      "on": {
+        "signal": "SWS_BtnCode",
+        "edge": "change",
+        "value": "MUTE"
+      },
+      "set": {
+        "Vol_Lvl": 0
+      }
+    },
+    {
+      "on": {
+        "signal": "SWS_BtnCode",
+        "edge": "change",
+        "value": "MENU"
+      },
+      "set": {
+        "Scr_Id": "SETUP"
+      }
+    },
+    {
+      "on": {
+        "signal": "SWS_BtnCode",
+        "edge": "change",
+        "value": "HOME"
+      },
+      "set": {
+        "Scr_Id": "HOME"
+      }
+    },
+    {
+      "on": {
+        "signal": "SWS_BtnCode",
+        "edge": "change",
+        "value": "BACK"
+      },
+      "set": {
+        "Scr_Id": "HOME"
+      }
+    },
+    {
+      "on": {
+        "signal": "SWS_BtnCode",
+        "edge": "change",
+        "value": "PHONE"
+      },
+      "set": {
+        "Scr_Id": "PHONE"
+      }
+    },
+    {
+      "on": {
+        "signal": "SWS_BtnCode",
+        "edge": "change",
+        "value": "CAMERA"
+      },
+      "set": {
+        "Scr_Id": "RVC"
+      }
+    },
+    {
+      "on": {
+        "signal": "Gear_Sel",
+        "edge": "change"
+      },
+      "if": {
+        "signal": "Gear_Sel",
+        "op": "==",
+        "value": "REVERSE"
+      },
+      "set": {
+        "Scr_Id": "RVC"
+      }
+    },
+    {
+      "on": {
+        "signal": "Aud_Src",
+        "edge": "change"
+      },
+      "set": {
+        "Scr_Id": "AUDIO"
+      }
+    },
+    {
+      "mirror": {
+        "from": "VehSpd_Mps",
+        "to": "Disp_Spd_Mph",
+        "factor": 2.2369363
+      }
+    },
+    {
+      "mirror": {
+        "from": "Gear_Sel",
+        "to": "Disp_Gear"
+      }
+    },
+    {
+      "mirror": {
+        "from": "Knob_Ticks",
+        "to": "Focus_Idx"
+      }
+    },
+    {
+      "mirror": {
+        "from": "Aeb_Lvl",
+        "to": "Aeb_Shown"
+      }
+    },
+    {
+      "mirror": {
+        "from": "Thm_Req",
+        "to": "Thm_Act"
+      }
+    },
+    {
+      "on": {
+        "signal": [
+          "VehSpd_Mps",
+          "Belt_Drv"
+        ]
+      },
+      "if": [
+        {
+          "signal": "Belt_Drv",
+          "value": "UNBUCKLED"
+        },
+        {
+          "signal": "VehSpd_Mps",
+          "op": ">",
+          "value": 2.78
+        }
+      ],
+      "set": {
+        "Wrn_Bits": {
+          "bit": 0,
+          "value": 1
+        }
+      },
+      "else": {
+        "Wrn_Bits": {
+          "bit": 0,
+          "value": 0
+        }
+      }
+    },
+    {
+      "on": {
+        "signal": "Door_Bits"
+      },
+      "if": {
+        "signal": "Door_Bits",
+        "op": ">",
+        "value": 0
+      },
+      "set": {
+        "Wrn_Bits": {
+          "bit": 1,
+          "value": 1
+        }
+      },
+      "else": {
+        "Wrn_Bits": {
+          "bit": 1,
+          "value": 0
+        }
+      }
+    },
+    {
+      "on": {
+        "signal": "Bat_Soc"
+      },
+      "if": {
+        "signal": "Bat_Soc",
+        "op": "<",
+        "value": 15
+      },
+      "set": {
+        "Wrn_Bits": {
+          "bit": 2,
+          "value": 1
+        }
+      },
+      "else": {
+        "Wrn_Bits": {
+          "bit": 2,
+          "value": 0
+        }
+      }
+    },
+    {
+      "on": {
+        "signal": "VehSpd_Mps"
+      },
+      "if": {
+        "signal": "VehSpd_Mps",
+        "op": ">",
+        "value": 1.39
+      },
+      "set": {
+        "Wrn_Bits": {
+          "bit": 3,
+          "value": 1
+        }
+      },
+      "else": {
+        "Wrn_Bits": {
+          "bit": 3,
+          "value": 0
+        }
+      }
+    },
+    {
+      "on": {
+        "signal": "Tch_Phase",
+        "edge": "change",
+        "value": "DOWN"
+      },
+      "set": {
+        "Tch_Ack_Cnt": {
+          "add": 1
+        }
+      }
+    }
+  ]
+}

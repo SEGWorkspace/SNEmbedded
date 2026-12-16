@@ -1,5 +1,7 @@
 #include "hmisim/control_server.hpp"
 
+#include "hmisim/connector.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -287,6 +289,19 @@ Json ControlServer::model_json() const {
     Json m = e_.db().to_json();
     m["type"] = "model";
     m["role"] = to_string(e_.role());
+    if (auto* c = opt_.connector) {
+        // the target link the user edits is the customer's one
+        Json ts = Json::array();
+        for (auto& t : c->vehicle().transport_configs()) ts.push_back(t.to_json());
+        for (auto& t : e_.transport_configs())
+            if (t.mirror_all) ts.push_back(t.to_json());
+        m["transports"] = ts;
+        Json ci = Json::object();
+        ci["name"] = c->profile().name;
+        ci["customer"] = c->profile().customer;
+        ci["vehicle_db"] = c->vehicle().db().name;
+        m["connector"] = ci;
+    }
     return m;
 }
 
@@ -301,7 +316,15 @@ Json ControlServer::status_json() const {
     s["replay_running"] = replay_running_.load();
     s["recording"] = recording_path_;
     Json ts = Json::array();
-    for (auto* t : e_.transports()) {
+    std::vector<Transport*> links;
+    if (opt_.connector) {
+        for (auto* t : opt_.connector->vehicle().transports()) links.push_back(t);
+        for (auto* t : e_.transports())
+            if (t->config().mirror_all) links.push_back(t);
+    } else {
+        links = e_.transports();
+    }
+    for (auto* t : links) {
         auto st = t->stats();
         Json j = Json::object();
         j["name"] = t->name();
@@ -334,6 +357,7 @@ Json ControlServer::status_json() const {
         ps.push_back(j);
     }
     s["pdus"] = ps;
+    if (opt_.connector) s["connector"] = opt_.connector->stats();
     return s;
 }
 
@@ -443,17 +467,44 @@ Json ControlServer::handle(const Json& req) {
         r["enabled"] = req.boolean("enabled", true);
     } else if (cmd == "engine") {
         std::string action = req.str("action");
-        if (action == "stop") e_.stop();
-        else if (action == "start") e_.start();
-        else throw DatabaseError("engine action must be start or stop");
+        Engine* veh = opt_.connector ? &opt_.connector->vehicle() : nullptr;
+        if (action == "stop") {
+            e_.stop();
+            if (veh) veh->stop();
+        } else if (action == "start") {
+            if (veh) veh->start();
+            e_.start();
+        } else {
+            throw DatabaseError("engine action must be start or stop");
+        }
     } else if (cmd == "configure_transports") {
         // [{name,type,protocol,remote,listen,...}] ; restarts the engine
         std::vector<TransportConfig> cfgs;
         for (auto& t : req["transports"].as_array()) cfgs.push_back(TransportConfig::from_json(t));
-        bool was = e_.running();
-        e_.stop();
-        e_.reconfigure(cfgs);
-        if (was) e_.start();
+        if (auto* c = opt_.connector) {
+            // non-feed transports describe the customer link; feeds stay on the HMI side
+            std::vector<TransportConfig> link, hmi;
+            for (auto& t : cfgs) (t.mirror_all ? hmi : link).push_back(t);
+            for (auto& t : e_.transport_configs())
+                if (!t.mirror_all) hmi.insert(hmi.begin(), t);
+            Engine& v = c->vehicle();
+            bool was = v.running();
+            v.stop();
+            v.reconfigure(link);
+            if (was) v.start();
+            bool was_h = e_.running();
+            e_.stop();
+            e_.reconfigure(hmi);
+            if (was_h) e_.start();
+        } else {
+            bool was = e_.running();
+            e_.stop();
+            e_.reconfigure(cfgs);
+            if (was) e_.start();
+        }
+    } else if (cmd == "connector") {
+        if (!opt_.connector) throw DatabaseError("no connector: start the engine with --connector <profile.json>");
+        r["connector"] = opt_.connector->info();
     } else if (cmd == "scenario_list") {
         Json a = Json::array();
         if (!opt_.scenario_dir.empty() && fs::is_directory(opt_.scenario_dir))
