@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Magna HMI HIL Simulator</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2" y="5" width="20" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="11.5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 21h10" stroke="currentColor" stroke-width="1.6"/></svg>
+      <div>
+        <div class="title">HMI HIL Simulator</div>
+        <div class="sub"><span id="db-name">—</span> · role <span id="role">—</span></div>
+      </div>
+    </div>
+    <div class="status-group">
+      <span class="dot bad" id="conn" title="Not connected"></span>
+      <span class="pill" id="engine-state">—</span>
+      <span class="pill warn" id="feedback-state">no answer yet</span>
+      <span class="tag sim" title="Values from this tool are simulated, not live vehicle data">SIMULATED</span>
+    </div>
+    <div class="links" id="links"></div>
+    <div class="actions">
+      <button id="btn-target" title="Change the target address, protocol and transport">Target…</button>
+      <label class="check" title="Pedals and gear drive speed, motor rpm, odometer and battery"><input type="checkbox" id="vehicle-model"> Vehicle model</label>
+      <button id="btn-record">● Record</button>
+      <button id="btn-reset" title="Put every signal back to its initial value">Reset</button>
+      <button id="btn-engine" class="primary">Stop</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="left panel">
+      <div class="panel-head">PDUs</div>
+      <div class="scroll" id="tree"></div>
+    </aside>
+
+    <section class="centre">
+      <div class="controls" id="controls"></div>
+    </section>
+
+    <aside class="right panel">
+      <div class="panel-head">Target feedback <small>what the target reports back</small></div>
+      <div class="feedback" id="feedback"></div>
+      <div class="panel-head">Inspector</div>
+      <div class="scroll inspector" id="inspector"></div>
+    </aside>
+
+    <section class="bottom panel">
+      <nav class="tabs">
+        <button data-tab="signals" class="on">Signals</button>
+        <button data-tab="trace">Trace</button>
+        <button data-tab="scenarios">Scenarios</button>
+        <button data-tab="events">Events <span class="badge" id="events-badge" hidden>!</span></button>
+      </nav>
+      <div class="tab" id="tab-signals">
+        <div class="tab-tools"><input id="sig-filter" placeholder="Filter signals, PDUs or VSS paths…"></div>
+        <div class="scroll">
+          <table class="grid">
+            <thead><tr><th>Signal</th><th>PDU</th><th>Dir</th><th>Value</th><th>VSS path</th></tr></thead>
+            <tbody id="sig-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="tab" id="tab-trace" hidden>
+        <div class="tab-tools">
+          <label class="check"><input type="checkbox" id="trace-on"> Capture frames</label>
+          <input id="trace-filter" placeholder="Filter…">
+          <button id="trace-clear">Clear</button>
+        </div>
+        <div class="scroll">
+          <table class="grid mono-grid">
+            <thead><tr><th>t [s]</th><th>Dir</th><th>PDU</th><th>ID</th><th>Data</th><th>Link</th></tr></thead>
+            <tbody id="trace-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="tab split" id="tab-scenarios" hidden>
+        <div class="scen-list scroll">
+          <div class="tab-tools"><button id="scen-reload">Reload</button><button id="scen-stop">Stop</button></div>
+          <div id="scen-list"></div>
+        </div>
+        <div class="scen-run">
+          <div class="scen-summary" id="scen-summary">Pick a scenario to run it against the target.</div>
+          <div class="scroll log" id="scen-log"></div>
+        </div>
+      </div>
+      <div class="tab" id="tab-events" hidden>
+        <div class="scroll log" id="events"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="target-dialog">
+    <h3>Target link</h3>
+    <p class="muted">Where the simulator sends PDUs and where it listens for the target's answers. Applying restarts the engine.</p>
+    <table class="grid form">
+      <thead><tr><th>Name</th><th>Transport</th><th>Protocol</th><th>Remote (target)</th><th>Listen (local)</th><th>Interface</th></tr></thead>
+      <tbody id="target-rows"></tbody>
+    </table>
+    <div class="btn-row end">
+      <button onclick="this.closest('dialog').close()">Cancel</button>
+      <button class="primary" id="target-apply">Apply and restart</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
