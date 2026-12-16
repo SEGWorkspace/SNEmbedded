@@ -93,6 +93,47 @@ Shorthand keys on a rule are applied in this order: `unit`, `map`, `scale`, `off
 Values are physical on both sides. The codec still applies each database's own factor,
 offset, length, byte order and signedness, so a rule never deals with raw bits.
 
+## Signal mapper (graphical)
+
+Open **Signal mapper ↗** in the control panel or the Windows app, or browse to
+`http://127.0.0.1:8600/mapper.html`. It edits the same profile files as the text editor
+would, and it is the easiest way to write one for a new customer:
+
+1. **Open… → Customer databases** loads the customer's JSON database or a DBC file from the
+   mapper folder (`config/connectors`, or `--mapper-dir`). **From this computer** uploads one.
+   For a DBC, list the target's node names (for example `THOR`). Their messages become RX.
+   The ⇄ button on a PDU swaps its direction if the import got it wrong.
+2. **Auto-match** draws the wires that match by name or VSS path.
+3. Drag from the ● of a signal to a signal on the other side. TX wires (gold) go from an HMI
+   input to a customer signal the simulator sends. RX wires (green) go from a customer signal
+   the target sends to HMI feedback. The mapper refuses wires in the wrong direction.
+   * Several HMI buttons dropped on one enum signal make an `encode` rule (button code), and
+     the mapper guesses each code from the names. On a plain signal they make `pack_bits`.
+   * Several HMI flags taken from one customer signal make `decode` or `unpack_bits`.
+   * Clicking a ● and then a signal on the other side also connects them.
+4. Click a wire or a mapped signal to edit the rule: kind, conversion steps (unit, enum map
+   with a drop-down per label, scale, offset, lookup, round, clamp…), codes, note. **Try it**
+   runs the conversion in the engine with values you type.
+5. The **Check** panel runs `connector check` on every change. It shows errors, warnings and
+   coverage meters (click a meter to list what is still unmapped).
+6. **Generate HIL files** asks for the target link (transport, protocol, Thor address, local
+   port) and writes a folder in the mapper folder:
+
+| File | Use |
+|---|---|
+| `<name>_connector.json` | Connector profile |
+| `<name>_vehicle.json` | Customer database with the target link |
+| `run_hil.sh` / `.bat` | Simulator, panel and API against the target |
+| `run_tests.sh` / `.bat` | Scenarios headless through the connector, reports in `reports/` |
+| `run_fake_ecu.sh` / `.bat` | Fake customer target for a desk test (UDP links) |
+| `README.md` | What was generated and how to run it |
+
+The same files can be downloaded one by one or as a ZIP. **Open… → Saved mappings** reopens
+a profile together with its database. The window also keeps the work in the browser between
+visits; Ctrl+Z undoes, Delete removes the selected rule.
+
+`config/connectors/example_customer.dbc` is a small DBC to try it with (target node `THOR`).
+
 ## Tools
 
 ```bash

@@ -1,6 +1,7 @@
 #include "hmisim/control_server.hpp"
 
 #include "hmisim/connector.hpp"
+#include "hmisim/mapper.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -25,7 +26,9 @@ bool ControlServer::Client::send(const std::string& text) {
     return true;
 }
 
-ControlServer::ControlServer(Engine& e, ControlServerOptions opt) : e_(e), opt_(std::move(opt)) {}
+ControlServer::ControlServer(Engine& e, ControlServerOptions opt) : e_(e), opt_(std::move(opt)) {
+    mapper_ = std::make_unique<SignalMapper>(e_.db(), opt_.mapper_dir.empty() ? std::string("connectors") : opt_.mapper_dir);
+}
 
 ControlServer::~ControlServer() { stop(); }
 
@@ -571,6 +574,8 @@ Json ControlServer::handle(const Json& req) {
         });
     } else if (cmd == "replay_stop") {
         replay_stop_ = true;
+    } else if (SignalMapper::is_mapper_command(cmd)) {
+        mapper_->handle(cmd, req, r);
     } else {
         throw DatabaseError("unknown command '" + cmd + "'");
     }

@@ -32,6 +32,7 @@ sealed class MainForm : Form, ICommandSink
     readonly Button _reset = Theme.MakeButton("Reset");
     readonly Button _target = Theme.MakeButton("Target…");
     readonly Button _runStop = Theme.MakeButton("Stop");
+    readonly Button _mapper = Theme.MakeButton("Signal mapper ↗");
 
     // panes
     readonly TreeView _pdus = new() { Dock = DockStyle.Fill, Font = Theme.Body, HideSelection = false, FullRowSelect = true, ShowLines = false };
@@ -83,6 +84,7 @@ sealed class MainForm : Form, ICommandSink
         _runStop.Click += (_, _) => Request("engine", new { action = _status?.Running == false ? "start" : "stop" });
         _record.Click += async (_, _) => await ToggleRecordAsync();
         _target.Click += async (_, _) => await EditTargetAsync();
+        _mapper.Click += (_, _) => OpenInBrowser("mapper.html");
         _traceOn.CheckedChanged += (_, _) => Request("trace", new { enabled = _traceOn.Checked });
         _uiTimer.Tick += (_, _) => FlushUi();
         _reconnectTimer.Tick += async (_, _) =>
@@ -111,7 +113,7 @@ sealed class MainForm : Form, ICommandSink
             _url, _connect, _localEngine, _state, _links,
         ]);
         var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, Padding = new Padding(0, 6, 6, 0), BackColor = Theme.Panel, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-        right.Controls.AddRange([_target, _vehicleModel, _record, _reset, _runStop]);
+        right.Controls.AddRange([_mapper, _target, _vehicleModel, _record, _reset, _runStop]);
 
         var header = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Panel };
         header.Controls.Add(top);
@@ -648,5 +650,22 @@ sealed class MainForm : Form, ICommandSink
         Disconnect();
         _engine.Dispose();
         base.OnFormClosing(e);
+    }
+
+    // Opens a page served by the engine (e.g. the signal mapper) in the default browser.
+    // ws://host:port/api/ws -> http://host:port/<page>
+    void OpenInBrowser(string page)
+    {
+        try
+        {
+            var ws = new Uri(_url.Text.Trim());
+            var http = new UriBuilder(ws.Scheme == "wss" ? "https" : "http", ws.Host, ws.Port, "/" + page).Uri;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(http.ToString()) { UseShellExecute = true });
+            Log($"opened {http} in the browser");
+        }
+        catch (Exception ex)
+        {
+            Log($"cannot open the browser: {ex.Message}");
+        }
     }
 }

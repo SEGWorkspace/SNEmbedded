@@ -104,7 +104,9 @@ The browser panel works on Windows too: run `build\Release\hmisim.exe run` and o
 
 Add `--connector profile.json` to `run`, `test`, `replay` or `send` to talk to a target that
 uses a customer's own signal set. The HMI side keeps the fixed signal names; the connector
-converts names, units, enums, codes and bit fields in both directions.
+converts names, units, enums, codes and bit fields in both directions. The **Signal mapper**
+window (`http://127.0.0.1:8600/mapper.html`) builds that profile by drawing wires between the
+two signal lists and writes the profile, customer database and run scripts in one click.
 
 `hmisim --help` lists every option.
 
@@ -114,17 +116,18 @@ converts names, units, enums, codes and bit fields in both directions.
 - [Signal database](docs/SIGNAL_DATABASE.md): PDUs, signals, controls, transports, E2E, ECU rules
 - [Scenarios](docs/SCENARIOS.md): the test step reference
 - [Control API](docs/CONTROL_API.md): the WebSocket/HTTP API used by the panel and the SDKs
-- [Vehicle data connector](docs/VEHICLE_CONNECTOR.md): adapting the fixed HMI signals to a customer's Thor/ECU signal set
+- [Vehicle data connector](docs/VEHICLE_CONNECTOR.md): adapting the fixed HMI signals to a customer's Thor/ECU signal set, including the graphical **Signal mapper** (`/mapper.html`) that draws the mapping and generates the HIL files
 
 ## Tests
 
 | Suite | Command | Result at commit time |
 |---|---|---|
-| Engine unit + integration | `./build/hmisim_tests` | 22 tests, 171 checks, 0 failed |
+| Engine unit + integration | `./build/hmisim_tests` | 23 tests, 189 checks, 0 failed |
 | C target library | `./build/hmi_target_tests` | 27 checks, 0 failed |
 | Scenarios vs C fake ECU over UDP | `hmisim test scenarios/*.json` | 16/16 passed |
 | Scenarios sim-to-sim (`hmisim ecu`) | same, against `hmisim ecu` | 16/16 passed |
 | Scenarios through the connector | `hmisim test scenarios/*.json --connector config/connectors/example_oem_connector.json` vs `hmisim ecu` on the customer DB | 16/16 passed |
+| Signal mapper end to end | generated folder: `run_fake_ecu.sh` + `run_tests.sh` | 16/16 passed |
 | C# SDK live check | `dotnet windows/Magna.HmiSim.Example/bin/.../hmisim-example.dll` | all passed |
 | Java SDK live check | `java -cp java/out/hmisim-client.jar com.magna.hmisim.example.Example` | all passed |
 

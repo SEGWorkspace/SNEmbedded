@@ -48,6 +48,21 @@ or `{"type": "reply", "id": 7, "ok": false, "error": "..."}`. `id` is optional a
 | `replay_stop` | | |
 | `connector` | | `connector`: `name`, `customer`, `version`, `vehicle_db_name`, `tx_updates`, `rx_updates`, `errors`, `last_error`, `rules[]` (`dir`, `kind`, `conversion`, `note`, `from[]`/`to[]` with live `signal`, `value`, `text`, `pdu`), `vehicle_pdus[]`. Errors when the engine runs without `--connector`. |
 
+Signal mapper commands (used by `mapper.html`; file names are relative to the mapper folder
+and cannot leave it):
+
+| cmd | Arguments | Reply fields |
+|---|---|---|
+| `mapper_info` | | `units[]`, `folder`, `hmi` |
+| `mapper_list` | | `profiles[]` (`file`, `name`, `customer`, `rules`), `databases[]` (`file`, `name`, `format`) |
+| `mapper_open` | `file` (profile) | `profile`, `vehicle` (`raw`, `view`, `warnings`), `vehicle_file` |
+| `mapper_load_db` | `file`, or `text` + `format` (`json`/`dbc`) + `name`; `rx_nodes[]` for DBC | `vehicle` |
+| `mapper_auto` | `vehicle_db` | `profile` (generated rules) |
+| `mapper_suggest` | `vehicle_db`, `dir`, `from`, `to` | `rule` (unit and enum map guessed) |
+| `mapper_check` | `profile`, `vehicle_db` | `issues[]`, `rules[]` (`dir`, `index`, `summary`), `errors`, `warnings` |
+| `mapper_preview` | `profile`, `vehicle_db`, `dir`, `index`, `inputs` | `outputs[]` (`signal`, `value`, `text`, `clamped`) |
+| `mapper_save` | `name`, `profile`, `vehicle_db`, `target` (`type`, `protocol`, `remote`, `listen`), `overwrite` | `saved`, `folder`, `files[]` (`name`, `path`, `content`); `exists` when the folder is there and `overwrite` is false |
+
 Values are physical. Enum signals accept labels (`"D"`) as well as numbers.
 
 With `--connector`, every request still uses the fixed HMI signal names. `model.connector`
