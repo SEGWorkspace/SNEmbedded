@@ -37,7 +37,7 @@ struct Reg {
             std::printf("    FAIL %s:%d: %s\n", __FILE__, __LINE__, #c);                 \
         }                                                                                \
     } while (0)
-#define NEAR(a, b) CHECK(std::fabs((a) - (b)) < 1e-6)
+#define CHECK_NEAR(a, b) CHECK(std::fabs((a) - (b)) < 1e-6)
 #define THROWS(expr)                         \
     do {                                     \
         bool t_ = false;                     \
@@ -76,9 +76,9 @@ TEST(json_roundtrip) {
     Json j = Json::parse(R"({"a": [1, 2.5, "x\né", true, null], /* c */ "b": {"c": -3e2}, // tail
                               "h": "0x1F",})");
     CHECK(j["a"].size() == 5);
-    NEAR(j["a"][1].as_number(), 2.5);
+    CHECK_NEAR(j["a"][1].as_number(), 2.5);
     CHECK(j["a"][2].as_string() == "x\n\xC3\xA9");
-    NEAR(j["b"]["c"].as_number(), -300);
+    CHECK_NEAR(j["b"]["c"].as_number(), -300);
     CHECK(j["h"].as_int() == 31);
     Json k = Json::parse(j.dump());
     CHECK(k.dump() == j.dump());
@@ -99,14 +99,14 @@ TEST(codec_intel_motorola_signed_scaling) {
     CHECK(d[3] == 0xEC);                          // (-20 + 10) / 0.5 = -20 -> 0xEC
     CHECK(d[4] == 0xAB && (d[5] >> 4) == 0xC);   // motorola MSB at bit 39
     ValueMap back = decode_pdu(p, d);
-    NEAR(back["Speed"], 123.45);
-    NEAR(back["Temp"], -20);
-    NEAR(back["Big"], 0xABC);
-    NEAR(back["Gear"], 3);
+    CHECK_NEAR(back["Speed"], 123.45);
+    CHECK_NEAR(back["Temp"], -20);
+    CHECK_NEAR(back["Big"], 0xABC);
+    CHECK_NEAR(back["Gear"], 3);
     // clamping and enum labels
     const Signal& sp = db.signal("Speed");
-    NEAR(sp.to_physical(Json(999)), 300);
-    NEAR(db.signal("Gear").to_physical(Json("d")), 3);
+    CHECK_NEAR(sp.to_physical(Json(999)), 300);
+    CHECK_NEAR(db.signal("Gear").to_physical(Json("d")), 3);
     CHECK(db.signal("Gear").format(1) == "R");
     CHECK(sp.format(48.5) == "48.5 km/h");
     THROWS(db.signal("Gear").to_physical(Json("X")));
@@ -122,7 +122,7 @@ TEST(codec_float_and_64bit) {
     p.length = 4;
     p.signals.push_back(f);
     Bytes d = encode_pdu(p, {{"F", 3.25}});
-    NEAR(decode_pdu(p, d)["F"], 3.25);
+    CHECK_NEAR(decode_pdu(p, d)["F"], 3.25);
 }
 
 TEST(validation_finds_problems) {
@@ -149,7 +149,7 @@ TEST(e2e_crc_and_counter) {
     Bytes d = encode_pdu(p, {{"Btn", 1}});
     apply_e2e(p, d, 17);
     CHECK(check_e2e(p, d));
-    NEAR(decode_pdu(p, d)["Cnt"], 1);   // 17 % 16
+    CHECK_NEAR(decode_pdu(p, d)["Cnt"], 1);   // 17 % 16
     d[0] ^= 1;
     CHECK(!check_e2e(p, d));
 }
@@ -497,10 +497,10 @@ TEST(control_server_api) {
     CHECK(c.next([](const Json& j) { return j.integer("id") == 2; }).boolean("ok"));
     CHECK(p.ecu->wait_for([&] { return p.ecu->get("Speed") == 55; }, 0.5));
     Json vals = c.next([](const Json& j) { return j.str("type") == "values" && j["values"].contains("Speed"); });
-    NEAR(vals["values"]["Speed"].as_number(), 55);
+    CHECK_NEAR(vals["values"]["Speed"].as_number(), 55);
     c.send(R"({"cmd": "rotate", "id": 3, "control": "knob", "steps": 3})");
     c.next([](const Json& j) { return j.integer("id") == 3; });
-    NEAR(p.hmi->get("Big"), 3);
+    CHECK_NEAR(p.hmi->get("Big"), 3);
     c.send(R"({"cmd": "nope", "id": 4})");
     Json err = c.next([](const Json& j) { return j.integer("id") == 4; });
     CHECK(!err.boolean("ok", true) && err.str("error").find("unknown command") != std::string::npos);
