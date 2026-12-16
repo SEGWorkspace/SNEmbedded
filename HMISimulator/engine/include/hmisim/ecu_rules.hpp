@@ -3,7 +3,7 @@
 //
 //   {"on": {"signal": "SWC_VolumeUp", "edge": "rising"},          // edge: rising | falling | change
 //    "if": {"signal": "Ignition", "op": "==", "value": "ON"},     // optional guard
-//    "set": {"TGT_Volume": {"add": 1}}}                           // value | {"add": n} | {"copy": "Sig"}
+//    "set": {"TGT_Volume": {"add": 1}}}                           // value | {"add": n} | {"copy": "Sig"} | {"bit": n, "value": 0|1}
 //   "if" may also be a list (all must hold), "if_any" a list (one must hold); "else" is applied
 //   when the guard fails.
 //   {"mirror": {"from": "VehicleSpeed", "to": "TGT_DisplayedSpeed", "factor": 1.0, "offset": 0}}

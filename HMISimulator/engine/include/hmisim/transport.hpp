@@ -209,6 +209,18 @@ private:
     LoopbackTransport* peer_ = nullptr;
 };
 
+// Transport that goes nowhere: used by the HMI-side engine when a vehicle connector owns the
+// network link. Frames are counted (PDU status stays live) but not sent anywhere.
+class InternalTransport : public Transport {
+public:
+    explicit InternalTransport(TransportConfig c) : Transport(std::move(c)) {}
+    std::string describe() const override { return cfg_.remote.empty() ? "internal" : cfg_.remote; }
+
+protected:
+    void open() override {}
+    void send_bytes(const Bytes&) override {}
+};
+
 std::unique_ptr<Transport> create_transport(const TransportConfig& cfg);
 
 // HTTP request head reader shared by the WebSocket transport and the control server.

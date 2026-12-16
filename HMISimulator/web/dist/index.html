@@ -13,7 +13,7 @@
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2" y="5" width="20" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="11.5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 21h10" stroke="currentColor" stroke-width="1.6"/></svg>
       <div>
         <div class="title">HMI HIL Simulator</div>
-        <div class="sub"><span id="db-name">—</span> · role <span id="role">—</span></div>
+        <div class="sub"><span id="db-name">—</span> · role <span id="role">—</span><span id="conn-name"></span></div>
       </div>
     </div>
     <div class="status-group">
@@ -54,6 +54,7 @@
       <nav class="tabs">
         <button data-tab="signals" class="on">Signals</button>
         <button data-tab="trace">Trace</button>
+        <button data-tab="mapping" id="mapping-tab" hidden>Mapping</button>
         <button data-tab="scenarios">Scenarios</button>
         <button data-tab="events">Events <span class="badge" id="events-badge" hidden>!</span></button>
       </nav>
@@ -76,6 +77,20 @@
           <table class="grid mono-grid">
             <thead><tr><th>t [s]</th><th>Dir</th><th>PDU</th><th>ID</th><th>Data</th><th>Link</th></tr></thead>
             <tbody id="trace-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="tab" id="tab-mapping" hidden>
+        <div class="tab-tools">
+          <input id="map-filter" placeholder="Filter by HMI or vehicle signal…">
+          <select id="map-dir"><option value="">TX and RX</option><option value="tx">TX: HMI → vehicle</option><option value="rx">RX: vehicle → HMI</option></select>
+          <span class="muted" id="map-summary"></span>
+        </div>
+        <div class="map-pdus" id="map-pdus"></div>
+        <div class="scroll">
+          <table class="grid map-grid">
+            <thead><tr><th>Dir</th><th>HMI signal (fixed)</th><th>HMI value</th><th>Conversion</th><th>Vehicle signal (customer)</th><th>Vehicle value</th><th>Vehicle PDU</th></tr></thead>
+            <tbody id="map-body"></tbody>
           </table>
         </div>
       </div>

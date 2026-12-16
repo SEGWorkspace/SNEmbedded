@@ -442,7 +442,7 @@ std::vector<std::string> SignalDatabase::validate() const {
     std::set<std::string> tnames;
     for (auto& t : transports) {
         static const std::set<std::string> kinds = {"udp", "tcp_client", "tcp_server", "websocket_server",
-                                                    "websocket_client", "loopback"};
+                                                    "websocket_client", "loopback", "internal"};
         if (!kinds.count(t.type)) out.push_back("Transport " + t.name + ": unknown type '" + t.type + "'");
         if (t.protocol != "soad" && t.protocol != "someip" && t.protocol != "raw" && t.protocol != "json")
             out.push_back("Transport " + t.name + ": protocol must be soad, someip, raw or json");

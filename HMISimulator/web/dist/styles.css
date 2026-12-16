@@ -194,3 +194,14 @@ table.form input, table.form select { width: 100%; }
 
 .btn-link { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--gold, #d4a82a); color: var(--gold, #d4a82a); text-decoration: none; font-weight: 600; font-size: 13px; }
 .btn-link:hover { background: rgba(212,168,42,.12); }
+
+/* ---------------------------------------------------------------- mapping (vehicle data connector) */
+.map-pdus { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 8px; }
+.map-pdu { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); font-size: 12px; }
+.map-pdu.paused { opacity: .55; }
+.map-grid td.arrow { color: var(--accent); font-family: var(--mono); font-size: 12px; white-space: normal; min-width: 180px; }
+.map-grid td.dir-tx { color: var(--accent-2); }
+.map-grid td.dir-rx { color: var(--ok); }
+.map-grid td .stack { display: flex; flex-direction: column; gap: 1px; }
+.map-grid td .note { color: var(--warn); font-size: 11.5px; }
+.conn-chip { margin-left: 6px; color: var(--accent); }
