@@ -191,3 +191,6 @@ table.form input, table.form select { width: 100%; }
   .layout { grid-template-columns: 220px minmax(0, 1fr); grid-template-areas: "left centre" "right right" "bottom bottom"; grid-template-rows: minmax(0, 1fr) 220px 240px; }
   .group-steering-wheel, .group-touch-screen { grid-column: auto; }
 }
+
+.btn-link { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--gold, #d4a82a); color: var(--gold, #d4a82a); text-decoration: none; font-weight: 600; font-size: 13px; }
+.btn-link:hover { background: rgba(212,168,42,.12); }

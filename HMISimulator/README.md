@@ -54,6 +54,11 @@ cd HMISimulator
 ./build/hmisim run                 # open http://127.0.0.1:8600/
 ```
 
+The in-vehicle view (instrument cluster and centre display) is at
+`http://127.0.0.1:8600/vehicle.html`, or click **Vehicle view** in the panel. It draws what
+the target reports (active screen, displayed speed and gear, volume, warnings). Clicks on the
+centre display are sent to the target as real touch events.
+
 Point it at real hardware:
 
 ```sh
