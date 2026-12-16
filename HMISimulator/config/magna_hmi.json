@@ -1,0 +1,1815 @@
+{
+  "database": {
+    "name": "Magna HMI",
+    "version": "1.0",
+    "description": "Reference HMI signal set: driver inputs, vehicle state, ADAS outputs and target feedback. Edit or replace with your own (DBC import: hmisim import)."
+  },
+  "transports": [
+    {
+      "name": "thor",
+      "type": "udp",
+      "protocol": "soad",
+      "remote": "127.0.0.1:50000",
+      "listen": "0.0.0.0:50001",
+      "bundle": true
+    },
+    {
+      "name": "vss_feed",
+      "type": "websocket_server",
+      "protocol": "json",
+      "remote": "",
+      "listen": "0.0.0.0:8765",
+      "mirror_all": true
+    }
+  ],
+  "pdus": [
+    {
+      "name": "HMI_SteeringWheel",
+      "id": "0x100",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 20,
+      "description": "Steering-wheel switch pack",
+      "someip": {
+        "service": "0x6001",
+        "method": "0x8001",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "e2e": {
+        "counter_signal": "SWC_Counter",
+        "crc_signal": "SWC_Crc",
+        "data_id": 256
+      },
+      "signals": [
+        {
+          "name": "SWC_VolumeUp",
+          "start_bit": 0,
+          "length": 1,
+          "description": "Steering wheel button VolumeUp (1 = pressed)"
+        },
+        {
+          "name": "SWC_VolumeDown",
+          "start_bit": 1,
+          "length": 1,
+          "description": "Steering wheel button VolumeDown (1 = pressed)"
+        },
+        {
+          "name": "SWC_SeekNext",
+          "start_bit": 2,
+          "length": 1,
+          "description": "Steering wheel button SeekNext (1 = pressed)"
+        },
+        {
+          "name": "SWC_SeekPrev",
+          "start_bit": 3,
+          "length": 1,
+          "description": "Steering wheel button SeekPrev (1 = pressed)"
+        },
+        {
+          "name": "SWC_Mute",
+          "start_bit": 4,
+          "length": 1,
+          "description": "Steering wheel button Mute (1 = pressed)"
+        },
+        {
+          "name": "SWC_Voice",
+          "start_bit": 5,
+          "length": 1,
+          "description": "Steering wheel button Voice (1 = pressed)"
+        },
+        {
+          "name": "SWC_Phone",
+          "start_bit": 6,
+          "length": 1,
+          "description": "Steering wheel button Phone (1 = pressed)"
+        },
+        {
+          "name": "SWC_Ok",
+          "start_bit": 7,
+          "length": 1,
+          "description": "Steering wheel button Ok (1 = pressed)"
+        },
+        {
+          "name": "SWC_Back",
+          "start_bit": 8,
+          "length": 1,
+          "description": "Steering wheel button Back (1 = pressed)"
+        },
+        {
+          "name": "SWC_Menu",
+          "start_bit": 9,
+          "length": 1,
+          "description": "Steering wheel button Menu (1 = pressed)"
+        },
+        {
+          "name": "SWC_Home",
+          "start_bit": 10,
+          "length": 1,
+          "description": "Steering wheel button Home (1 = pressed)"
+        },
+        {
+          "name": "SWC_AccOnOff",
+          "start_bit": 11,
+          "length": 1,
+          "description": "Steering wheel button AccOnOff (1 = pressed)"
+        },
+        {
+          "name": "SWC_AccSpeedUp",
+          "start_bit": 12,
+          "length": 1,
+          "description": "Steering wheel button AccSpeedUp (1 = pressed)"
+        },
+        {
+          "name": "SWC_AccSpeedDown",
+          "start_bit": 13,
+          "length": 1,
+          "description": "Steering wheel button AccSpeedDown (1 = pressed)"
+        },
+        {
+          "name": "SWC_LaneAssist",
+          "start_bit": 14,
+          "length": 1,
+          "description": "Steering wheel button LaneAssist (1 = pressed)"
+        },
+        {
+          "name": "SWC_Camera",
+          "start_bit": 15,
+          "length": 1,
+          "description": "Steering wheel button Camera (1 = pressed)"
+        },
+        {
+          "name": "SWC_Counter",
+          "start_bit": 48,
+          "length": 4,
+          "description": "E2E alive counter"
+        },
+        {
+          "name": "SWC_Crc",
+          "start_bit": 56,
+          "length": 8,
+          "description": "E2E CRC-8 SAE J1850"
+        }
+      ]
+    },
+    {
+      "name": "HMI_RotaryKnob",
+      "id": "0x101",
+      "length": 4,
+      "direction": "tx",
+      "cycle_ms": 20,
+      "description": "Central rotary controller",
+      "someip": {
+        "service": "0x6001",
+        "method": "0x8002",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "e2e": {
+        "counter_signal": "Rotary_Counter",
+        "crc_signal": "",
+        "data_id": 257
+      },
+      "signals": [
+        {
+          "name": "Rotary_Position",
+          "start_bit": 0,
+          "length": 8,
+          "description": "Detent position counter, wraps 255 -> 0"
+        },
+        {
+          "name": "Rotary_Push",
+          "start_bit": 8,
+          "length": 1,
+          "description": "Knob pressed"
+        },
+        {
+          "name": "Rotary_Tilt",
+          "start_bit": 9,
+          "length": 3,
+          "enum": {
+            "0": "Center",
+            "1": "Up",
+            "2": "Down",
+            "3": "Left",
+            "4": "Right"
+          }
+        },
+        {
+          "name": "Rotary_Counter",
+          "start_bit": 24,
+          "length": 4
+        }
+      ]
+    },
+    {
+      "name": "HMI_Touch",
+      "id": "0x102",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 50,
+      "description": "Touch screen events (1920x720)",
+      "someip": {
+        "service": "0x6001",
+        "method": "0x8003",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "Touch_X",
+          "start_bit": 0,
+          "length": 12,
+          "unit": "px",
+          "maximum": 1919
+        },
+        {
+          "name": "Touch_Y",
+          "start_bit": 12,
+          "length": 12,
+          "unit": "px",
+          "maximum": 719
+        },
+        {
+          "name": "Touch_State",
+          "start_bit": 24,
+          "length": 2,
+          "enum": {
+            "0": "Released",
+            "1": "Pressed",
+            "2": "Moving"
+          }
+        },
+        {
+          "name": "Touch_Display",
+          "start_bit": 26,
+          "length": 2,
+          "enum": {
+            "0": "Centre",
+            "1": "Cluster",
+            "2": "Passenger"
+          }
+        },
+        {
+          "name": "Touch_Gesture",
+          "start_bit": 28,
+          "length": 3,
+          "enum": {
+            "0": "None",
+            "1": "Tap",
+            "2": "SwipeLeft",
+            "3": "SwipeRight",
+            "4": "SwipeUp",
+            "5": "SwipeDown",
+            "6": "Pinch"
+          }
+        }
+      ]
+    },
+    {
+      "name": "VEH_Powertrain",
+      "id": "0x120",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 10,
+      "description": "Speed, gear and pedals",
+      "send_on_change": false,
+      "someip": {
+        "service": "0x6002",
+        "method": "0x8001",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "VehicleSpeed",
+          "start_bit": 0,
+          "length": 16,
+          "factor": 0.01,
+          "unit": "km/h",
+          "maximum": 250,
+          "vss": "Vehicle.Speed"
+        },
+        {
+          "name": "MotorSpeed",
+          "start_bit": 16,
+          "length": 16,
+          "unit": "rpm",
+          "maximum": 16000,
+          "vss": "Vehicle.Powertrain.ElectricMotor.Speed"
+        },
+        {
+          "name": "GearPosition",
+          "start_bit": 32,
+          "length": 4,
+          "enum": {
+            "0": "P",
+            "1": "R",
+            "2": "N",
+            "3": "D",
+            "4": "S"
+          },
+          "vss": "Vehicle.Powertrain.Transmission.SelectedGear"
+        },
+        {
+          "name": "AccelPedal",
+          "start_bit": 40,
+          "length": 8,
+          "factor": 0.5,
+          "unit": "%",
+          "maximum": 100,
+          "vss": "Vehicle.Chassis.Accelerator.PedalPosition"
+        },
+        {
+          "name": "BrakePedal",
+          "start_bit": 48,
+          "length": 8,
+          "factor": 0.5,
+          "unit": "%",
+          "maximum": 100,
+          "vss": "Vehicle.Chassis.Brake.PedalPosition"
+        },
+        {
+          "name": "DriveMode",
+          "start_bit": 56,
+          "length": 3,
+          "enum": {
+            "0": "Eco",
+            "1": "Normal",
+            "2": "Sport",
+            "3": "Snow"
+          },
+          "initial": 1
+        }
+      ]
+    },
+    {
+      "name": "VEH_Battery",
+      "id": "0x121",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 100,
+      "description": "High-voltage battery and odometer",
+      "someip": {
+        "service": "0x6002",
+        "method": "0x8002",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "BatterySoC",
+          "start_bit": 0,
+          "length": 10,
+          "factor": 0.1,
+          "unit": "%",
+          "maximum": 100,
+          "initial": 80,
+          "vss": "Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed"
+        },
+        {
+          "name": "RangeKm",
+          "start_bit": 10,
+          "length": 10,
+          "unit": "km",
+          "initial": 380,
+          "vss": "Vehicle.Powertrain.Range"
+        },
+        {
+          "name": "ChargingState",
+          "start_bit": 20,
+          "length": 3,
+          "enum": {
+            "0": "NotConnected",
+            "1": "Connected",
+            "2": "Charging",
+            "3": "Complete",
+            "4": "Fault"
+          }
+        },
+        {
+          "name": "ChargePower",
+          "start_bit": 24,
+          "length": 12,
+          "factor": 0.1,
+          "unit": "kW",
+          "maximum": 350
+        },
+        {
+          "name": "Odometer",
+          "start_bit": 40,
+          "length": 24,
+          "factor": 0.1,
+          "unit": "km",
+          "initial": 12345.6,
+          "vss": "Vehicle.TraveledDistance"
+        }
+      ]
+    },
+    {
+      "name": "VEH_Body",
+      "id": "0x130",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 100,
+      "description": "Body status: ignition, doors, lights, belts",
+      "someip": {
+        "service": "0x6002",
+        "method": "0x8003",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "Ignition",
+          "start_bit": 0,
+          "length": 2,
+          "enum": {
+            "0": "OFF",
+            "1": "ACC",
+            "2": "ON",
+            "3": "START"
+          },
+          "vss": "Vehicle.LowVoltageSystemState"
+        },
+        {
+          "name": "TurnIndicator",
+          "start_bit": 2,
+          "length": 2,
+          "enum": {
+            "0": "Off",
+            "1": "Left",
+            "2": "Right"
+          }
+        },
+        {
+          "name": "Hazard",
+          "start_bit": 4,
+          "length": 1
+        },
+        {
+          "name": "Headlamp",
+          "start_bit": 5,
+          "length": 3,
+          "enum": {
+            "0": "Off",
+            "1": "Auto",
+            "2": "Position",
+            "3": "LowBeam",
+            "4": "HighBeam"
+          },
+          "initial": 1
+        },
+        {
+          "name": "DoorFL",
+          "start_bit": 8,
+          "length": 1,
+          "enum": {
+            "0": "Closed",
+            "1": "Open"
+          },
+          "vss": "Vehicle.Cabin.Door.Row1.DriverSide.IsOpen"
+        },
+        {
+          "name": "DoorFR",
+          "start_bit": 9,
+          "length": 1,
+          "enum": {
+            "0": "Closed",
+            "1": "Open"
+          },
+          "vss": "Vehicle.Cabin.Door.Row1.PassengerSide.IsOpen"
+        },
+        {
+          "name": "DoorRL",
+          "start_bit": 10,
+          "length": 1,
+          "enum": {
+            "0": "Closed",
+            "1": "Open"
+          },
+          "vss": "Vehicle.Cabin.Door.Row2.DriverSide.IsOpen"
+        },
+        {
+          "name": "DoorRR",
+          "start_bit": 11,
+          "length": 1,
+          "enum": {
+            "0": "Closed",
+            "1": "Open"
+          },
+          "vss": "Vehicle.Cabin.Door.Row2.PassengerSide.IsOpen"
+        },
+        {
+          "name": "Trunk",
+          "start_bit": 12,
+          "length": 1,
+          "enum": {
+            "0": "Closed",
+            "1": "Open"
+          },
+          "vss": "Vehicle.Body.Trunk.Rear.IsOpen"
+        },
+        {
+          "name": "Hood",
+          "start_bit": 13,
+          "length": 1,
+          "enum": {
+            "0": "Closed",
+            "1": "Open"
+          },
+          "vss": "Vehicle.Body.Hood.IsOpen"
+        },
+        {
+          "name": "SeatBeltDriver",
+          "start_bit": 14,
+          "length": 1,
+          "enum": {
+            "0": "Unfastened",
+            "1": "Fastened"
+          },
+          "vss": "Vehicle.Cabin.Seat.Row1.DriverSide.IsBelted"
+        },
+        {
+          "name": "SeatBeltPassenger",
+          "start_bit": 15,
+          "length": 1,
+          "enum": {
+            "0": "Unfastened",
+            "1": "Fastened"
+          }
+        },
+        {
+          "name": "ParkBrake",
+          "start_bit": 16,
+          "length": 1,
+          "enum": {
+            "0": "Released",
+            "1": "Applied"
+          },
+          "initial": 1,
+          "vss": "Vehicle.Chassis.ParkingBrake.IsEngaged"
+        },
+        {
+          "name": "DayNight",
+          "start_bit": 17,
+          "length": 1,
+          "enum": {
+            "0": "Day",
+            "1": "Night"
+          }
+        },
+        {
+          "name": "AmbientTemp",
+          "start_bit": 24,
+          "length": 8,
+          "factor": 0.5,
+          "offset": -40,
+          "unit": "°C",
+          "initial": 24,
+          "vss": "Vehicle.Exterior.AirTemperature"
+        },
+        {
+          "name": "WiperMode",
+          "start_bit": 32,
+          "length": 3,
+          "enum": {
+            "0": "Off",
+            "1": "Interval",
+            "2": "Low",
+            "3": "High",
+            "4": "Auto"
+          }
+        }
+      ]
+    },
+    {
+      "name": "HMI_Climate",
+      "id": "0x140",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 100,
+      "description": "Climate controls",
+      "someip": {
+        "service": "0x6003",
+        "method": "0x8001",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "TempDriver",
+          "start_bit": 0,
+          "length": 6,
+          "factor": 0.5,
+          "offset": 16,
+          "unit": "°C",
+          "maximum": 28,
+          "initial": 22,
+          "vss": "Vehicle.Cabin.HVAC.Station.Row1.Driver.Temperature"
+        },
+        {
+          "name": "TempPassenger",
+          "start_bit": 6,
+          "length": 6,
+          "factor": 0.5,
+          "offset": 16,
+          "unit": "°C",
+          "maximum": 28,
+          "initial": 22
+        },
+        {
+          "name": "FanLevel",
+          "start_bit": 12,
+          "length": 3,
+          "maximum": 7,
+          "initial": 2
+        },
+        {
+          "name": "AcOn",
+          "start_bit": 15,
+          "length": 1,
+          "enum": {
+            "0": "Off",
+            "1": "On"
+          },
+          "initial": 1
+        },
+        {
+          "name": "Recirculation",
+          "start_bit": 16,
+          "length": 1,
+          "enum": {
+            "0": "Off",
+            "1": "On"
+          }
+        },
+        {
+          "name": "DefrostFront",
+          "start_bit": 17,
+          "length": 1,
+          "enum": {
+            "0": "Off",
+            "1": "On"
+          }
+        },
+        {
+          "name": "DefrostRear",
+          "start_bit": 18,
+          "length": 1,
+          "enum": {
+            "0": "Off",
+            "1": "On"
+          }
+        },
+        {
+          "name": "ClimateAuto",
+          "start_bit": 19,
+          "length": 1,
+          "enum": {
+            "0": "Off",
+            "1": "On"
+          },
+          "initial": 1
+        },
+        {
+          "name": "SeatHeatDriver",
+          "start_bit": 20,
+          "length": 2,
+          "maximum": 3
+        },
+        {
+          "name": "SeatHeatPassenger",
+          "start_bit": 22,
+          "length": 2,
+          "maximum": 3
+        },
+        {
+          "name": "AirDistribution",
+          "start_bit": 24,
+          "length": 3,
+          "enum": {
+            "0": "Face",
+            "1": "Feet",
+            "2": "FaceFeet",
+            "3": "Windshield"
+          }
+        }
+      ]
+    },
+    {
+      "name": "HMI_Media",
+      "id": "0x150",
+      "length": 4,
+      "direction": "tx",
+      "cycle_ms": 200,
+      "description": "Media source and commands",
+      "someip": {
+        "service": "0x6003",
+        "method": "0x8002",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "MediaSource",
+          "start_bit": 0,
+          "length": 3,
+          "enum": {
+            "0": "Radio",
+            "1": "USB",
+            "2": "Bluetooth",
+            "3": "Streaming",
+            "4": "Phone"
+          }
+        },
+        {
+          "name": "MediaCommand",
+          "start_bit": 3,
+          "length": 3,
+          "enum": {
+            "0": "None",
+            "1": "Play",
+            "2": "Pause",
+            "3": "Next",
+            "4": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "name": "HMI_Profile",
+      "id": "0x160",
+      "length": 4,
+      "direction": "tx",
+      "cycle_ms": 200,
+      "description": "User profile, theme, units, language",
+      "someip": {
+        "service": "0x6003",
+        "method": "0x8003",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "ActiveProfile",
+          "start_bit": 0,
+          "length": 3,
+          "enum": {
+            "0": "Driver",
+            "1": "Passenger",
+            "2": "Valet",
+            "3": "Guest",
+            "4": "Child",
+            "5": "Admin"
+          }
+        },
+        {
+          "name": "ThemeRequest",
+          "start_bit": 3,
+          "length": 2,
+          "enum": {
+            "0": "Auto",
+            "1": "Day",
+            "2": "Night",
+            "3": "HighContrast"
+          }
+        },
+        {
+          "name": "Units",
+          "start_bit": 5,
+          "length": 1,
+          "enum": {
+            "0": "Metric",
+            "1": "Imperial"
+          }
+        },
+        {
+          "name": "Language",
+          "start_bit": 6,
+          "length": 4,
+          "enum": {
+            "0": "EN",
+            "1": "DE",
+            "2": "FR",
+            "3": "ES",
+            "4": "IT",
+            "5": "HI",
+            "6": "ZH",
+            "7": "JA"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ADAS_Status",
+      "id": "0x170",
+      "length": 8,
+      "direction": "tx",
+      "cycle_ms": 50,
+      "description": "Simulated ADAS outputs shown on the HMI",
+      "someip": {
+        "service": "0x6004",
+        "method": "0x8001",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "AccActive",
+          "start_bit": 0,
+          "length": 1,
+          "enum": {
+            "0": "Off",
+            "1": "On"
+          }
+        },
+        {
+          "name": "AccSetSpeed",
+          "start_bit": 1,
+          "length": 8,
+          "unit": "km/h",
+          "initial": 100
+        },
+        {
+          "name": "AccTargetDetected",
+          "start_bit": 9,
+          "length": 1
+        },
+        {
+          "name": "AccTargetDistance",
+          "start_bit": 10,
+          "length": 10,
+          "factor": 0.1,
+          "unit": "m",
+          "maximum": 102.3
+        },
+        {
+          "name": "AebWarning",
+          "start_bit": 20,
+          "length": 2,
+          "enum": {
+            "0": "None",
+            "1": "Prewarn",
+            "2": "Brake"
+          }
+        },
+        {
+          "name": "BsdLeft",
+          "start_bit": 22,
+          "length": 1
+        },
+        {
+          "name": "BsdRight",
+          "start_bit": 23,
+          "length": 1
+        },
+        {
+          "name": "LaneDepartureWarning",
+          "start_bit": 24,
+          "length": 2,
+          "enum": {
+            "0": "None",
+            "1": "Left",
+            "2": "Right"
+          }
+        },
+        {
+          "name": "LaneAssistActive",
+          "start_bit": 26,
+          "length": 1,
+          "enum": {
+            "0": "Off",
+            "1": "On"
+          }
+        },
+        {
+          "name": "SpeedLimitSign",
+          "start_bit": 32,
+          "length": 8,
+          "unit": "km/h",
+          "description": "Recognised speed limit, 0 = none"
+        },
+        {
+          "name": "TrafficLightState",
+          "start_bit": 40,
+          "length": 3,
+          "enum": {
+            "0": "None",
+            "1": "Red",
+            "2": "Amber",
+            "3": "Green"
+          }
+        }
+      ]
+    },
+    {
+      "name": "TGT_DisplayStatus",
+      "id": "0x200",
+      "length": 8,
+      "direction": "rx",
+      "cycle_ms": 100,
+      "description": "What the target HMI shows (feedback)",
+      "timeout_ms": 500,
+      "someip": {
+        "service": "0x7001",
+        "method": "0x8001",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "e2e": {
+        "counter_signal": "TGT_Alive",
+        "crc_signal": "",
+        "data_id": 512
+      },
+      "signals": [
+        {
+          "name": "TGT_ActiveScreen",
+          "start_bit": 0,
+          "length": 4,
+          "enum": {
+            "0": "Home",
+            "1": "Media",
+            "2": "Navigation",
+            "3": "Climate",
+            "4": "Phone",
+            "5": "Settings",
+            "6": "Vehicle",
+            "7": "Camera"
+          }
+        },
+        {
+          "name": "TGT_Volume",
+          "start_bit": 4,
+          "length": 6,
+          "maximum": 40,
+          "initial": 10
+        },
+        {
+          "name": "TGT_Brightness",
+          "start_bit": 10,
+          "length": 7,
+          "unit": "%",
+          "maximum": 100,
+          "initial": 80
+        },
+        {
+          "name": "TGT_Theme",
+          "start_bit": 17,
+          "length": 2,
+          "enum": {
+            "0": "Auto",
+            "1": "Day",
+            "2": "Night",
+            "3": "HighContrast"
+          }
+        },
+        {
+          "name": "TGT_DisplayedSpeed",
+          "start_bit": 24,
+          "length": 9,
+          "unit": "km/h",
+          "maximum": 300
+        },
+        {
+          "name": "TGT_DisplayedGear",
+          "start_bit": 33,
+          "length": 4,
+          "enum": {
+            "0": "P",
+            "1": "R",
+            "2": "N",
+            "3": "D",
+            "4": "S"
+          }
+        },
+        {
+          "name": "TGT_RotaryFocus",
+          "start_bit": 40,
+          "length": 8
+        },
+        {
+          "name": "TGT_Alive",
+          "start_bit": 56,
+          "length": 4,
+          "description": "Alive counter from the target"
+        }
+      ]
+    },
+    {
+      "name": "TGT_Warnings",
+      "id": "0x201",
+      "length": 4,
+      "direction": "rx",
+      "cycle_ms": 100,
+      "description": "Warnings raised by the target HMI",
+      "timeout_ms": 500,
+      "someip": {
+        "service": "0x7001",
+        "method": "0x8002",
+        "instance": 1,
+        "eventgroup": 1
+      },
+      "signals": [
+        {
+          "name": "TGT_SeatbeltChime",
+          "start_bit": 0,
+          "length": 1
+        },
+        {
+          "name": "TGT_DoorOpenWarning",
+          "start_bit": 1,
+          "length": 1
+        },
+        {
+          "name": "TGT_LowBatteryWarning",
+          "start_bit": 2,
+          "length": 1
+        },
+        {
+          "name": "TGT_ParkedOnlyLock",
+          "start_bit": 3,
+          "length": 1,
+          "description": "Driver-distraction lock active (vehicle moving)"
+        },
+        {
+          "name": "TGT_AebDisplayed",
+          "start_bit": 4,
+          "length": 2,
+          "enum": {
+            "0": "None",
+            "1": "Prewarn",
+            "2": "Brake"
+          }
+        },
+        {
+          "name": "TGT_TouchAck",
+          "start_bit": 8,
+          "length": 8,
+          "description": "Touch events handled by the target"
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "name": "swc_volumeup",
+      "type": "button",
+      "signal": "SWC_VolumeUp",
+      "group": "Steering wheel",
+      "label": "Vol +",
+      "shortcut": "+"
+    },
+    {
+      "name": "swc_volumedown",
+      "type": "button",
+      "signal": "SWC_VolumeDown",
+      "group": "Steering wheel",
+      "label": "Vol −",
+      "shortcut": "-"
+    },
+    {
+      "name": "swc_seeknext",
+      "type": "button",
+      "signal": "SWC_SeekNext",
+      "group": "Steering wheel",
+      "label": "Next ⏭"
+    },
+    {
+      "name": "swc_seekprev",
+      "type": "button",
+      "signal": "SWC_SeekPrev",
+      "group": "Steering wheel",
+      "label": "⏮ Prev"
+    },
+    {
+      "name": "swc_mute",
+      "type": "button",
+      "signal": "SWC_Mute",
+      "group": "Steering wheel",
+      "label": "Mute",
+      "shortcut": "0"
+    },
+    {
+      "name": "swc_voice",
+      "type": "button",
+      "signal": "SWC_Voice",
+      "group": "Steering wheel",
+      "label": "Voice"
+    },
+    {
+      "name": "swc_phone",
+      "type": "button",
+      "signal": "SWC_Phone",
+      "group": "Steering wheel",
+      "label": "Phone"
+    },
+    {
+      "name": "swc_ok",
+      "type": "button",
+      "signal": "SWC_Ok",
+      "group": "Steering wheel",
+      "label": "OK",
+      "shortcut": "Enter"
+    },
+    {
+      "name": "swc_back",
+      "type": "button",
+      "signal": "SWC_Back",
+      "group": "Steering wheel",
+      "label": "Back",
+      "shortcut": "Backspace"
+    },
+    {
+      "name": "swc_menu",
+      "type": "button",
+      "signal": "SWC_Menu",
+      "group": "Steering wheel",
+      "label": "Menu",
+      "shortcut": "M"
+    },
+    {
+      "name": "swc_home",
+      "type": "button",
+      "signal": "SWC_Home",
+      "group": "Steering wheel",
+      "label": "Home",
+      "shortcut": "H"
+    },
+    {
+      "name": "swc_acconoff",
+      "type": "button",
+      "signal": "SWC_AccOnOff",
+      "group": "Steering wheel",
+      "label": "ACC"
+    },
+    {
+      "name": "swc_accspeedup",
+      "type": "button",
+      "signal": "SWC_AccSpeedUp",
+      "group": "Steering wheel",
+      "label": "ACC +"
+    },
+    {
+      "name": "swc_accspeeddown",
+      "type": "button",
+      "signal": "SWC_AccSpeedDown",
+      "group": "Steering wheel",
+      "label": "ACC −"
+    },
+    {
+      "name": "swc_laneassist",
+      "type": "button",
+      "signal": "SWC_LaneAssist",
+      "group": "Steering wheel",
+      "label": "Lane"
+    },
+    {
+      "name": "swc_camera",
+      "type": "button",
+      "signal": "SWC_Camera",
+      "group": "Steering wheel",
+      "label": "Camera"
+    },
+    {
+      "name": "rotary",
+      "type": "rotary",
+      "signal": "Rotary_Position",
+      "group": "Rotary controller",
+      "label": "Rotary knob",
+      "push_signal": "Rotary_Push",
+      "shortcut": "ArrowRight"
+    },
+    {
+      "name": "rotary_tilt",
+      "type": "selector",
+      "signal": "Rotary_Tilt",
+      "group": "Rotary controller",
+      "label": "Tilt"
+    },
+    {
+      "name": "touch",
+      "type": "touch",
+      "signal": "Touch_State",
+      "group": "Touch screen",
+      "label": "Centre display",
+      "x_signal": "Touch_X",
+      "y_signal": "Touch_Y"
+    },
+    {
+      "name": "gear",
+      "type": "selector",
+      "signal": "GearPosition",
+      "group": "Drive",
+      "label": "Gear"
+    },
+    {
+      "name": "accel",
+      "type": "slider",
+      "signal": "AccelPedal",
+      "group": "Drive",
+      "label": "Accelerator",
+      "shortcut": "ArrowUp"
+    },
+    {
+      "name": "brake",
+      "type": "slider",
+      "signal": "BrakePedal",
+      "group": "Drive",
+      "label": "Brake",
+      "shortcut": "ArrowDown"
+    },
+    {
+      "name": "speed",
+      "type": "slider",
+      "signal": "VehicleSpeed",
+      "group": "Drive",
+      "label": "Vehicle speed"
+    },
+    {
+      "name": "drive_mode",
+      "type": "selector",
+      "signal": "DriveMode",
+      "group": "Drive",
+      "label": "Drive mode"
+    },
+    {
+      "name": "ignition",
+      "type": "selector",
+      "signal": "Ignition",
+      "group": "Vehicle",
+      "label": "Ignition"
+    },
+    {
+      "name": "indicator",
+      "type": "selector",
+      "signal": "TurnIndicator",
+      "group": "Vehicle",
+      "label": "Indicator"
+    },
+    {
+      "name": "hazard",
+      "type": "toggle",
+      "signal": "Hazard",
+      "group": "Vehicle",
+      "label": "Hazard"
+    },
+    {
+      "name": "headlamp",
+      "type": "selector",
+      "signal": "Headlamp",
+      "group": "Vehicle",
+      "label": "Headlamps"
+    },
+    {
+      "name": "park_brake",
+      "type": "toggle",
+      "signal": "ParkBrake",
+      "group": "Vehicle",
+      "label": "Park brake"
+    },
+    {
+      "name": "belt_driver",
+      "type": "toggle",
+      "signal": "SeatBeltDriver",
+      "group": "Vehicle",
+      "label": "Driver belt"
+    },
+    {
+      "name": "belt_pass",
+      "type": "toggle",
+      "signal": "SeatBeltPassenger",
+      "group": "Vehicle",
+      "label": "Passenger belt"
+    },
+    {
+      "name": "door_fl",
+      "type": "toggle",
+      "signal": "DoorFL",
+      "group": "Doors",
+      "label": "Front left"
+    },
+    {
+      "name": "door_fr",
+      "type": "toggle",
+      "signal": "DoorFR",
+      "group": "Doors",
+      "label": "Front right"
+    },
+    {
+      "name": "door_rl",
+      "type": "toggle",
+      "signal": "DoorRL",
+      "group": "Doors",
+      "label": "Rear left"
+    },
+    {
+      "name": "door_rr",
+      "type": "toggle",
+      "signal": "DoorRR",
+      "group": "Doors",
+      "label": "Rear right"
+    },
+    {
+      "name": "trunk",
+      "type": "toggle",
+      "signal": "Trunk",
+      "group": "Doors",
+      "label": "Trunk"
+    },
+    {
+      "name": "day_night",
+      "type": "selector",
+      "signal": "DayNight",
+      "group": "Vehicle",
+      "label": "Day / night"
+    },
+    {
+      "name": "ambient",
+      "type": "slider",
+      "signal": "AmbientTemp",
+      "group": "Vehicle",
+      "label": "Outside temp"
+    },
+    {
+      "name": "soc",
+      "type": "slider",
+      "signal": "BatterySoC",
+      "group": "Battery",
+      "label": "State of charge"
+    },
+    {
+      "name": "range",
+      "type": "slider",
+      "signal": "RangeKm",
+      "group": "Battery",
+      "label": "Range"
+    },
+    {
+      "name": "charging",
+      "type": "selector",
+      "signal": "ChargingState",
+      "group": "Battery",
+      "label": "Charging"
+    },
+    {
+      "name": "temp_driver",
+      "type": "slider",
+      "signal": "TempDriver",
+      "group": "Climate",
+      "label": "Driver temp",
+      "step": 0.5
+    },
+    {
+      "name": "temp_pass",
+      "type": "slider",
+      "signal": "TempPassenger",
+      "group": "Climate",
+      "label": "Passenger temp",
+      "step": 0.5
+    },
+    {
+      "name": "fan",
+      "type": "slider",
+      "signal": "FanLevel",
+      "group": "Climate",
+      "label": "Fan"
+    },
+    {
+      "name": "ac",
+      "type": "toggle",
+      "signal": "AcOn",
+      "group": "Climate",
+      "label": "A/C"
+    },
+    {
+      "name": "recirc",
+      "type": "toggle",
+      "signal": "Recirculation",
+      "group": "Climate",
+      "label": "Recirculation"
+    },
+    {
+      "name": "defrost_f",
+      "type": "toggle",
+      "signal": "DefrostFront",
+      "group": "Climate",
+      "label": "Front defrost"
+    },
+    {
+      "name": "defrost_r",
+      "type": "toggle",
+      "signal": "DefrostRear",
+      "group": "Climate",
+      "label": "Rear defrost"
+    },
+    {
+      "name": "climate_auto",
+      "type": "toggle",
+      "signal": "ClimateAuto",
+      "group": "Climate",
+      "label": "Auto"
+    },
+    {
+      "name": "seat_heat_d",
+      "type": "slider",
+      "signal": "SeatHeatDriver",
+      "group": "Climate",
+      "label": "Seat heat driver"
+    },
+    {
+      "name": "air_dist",
+      "type": "selector",
+      "signal": "AirDistribution",
+      "group": "Climate",
+      "label": "Air flow"
+    },
+    {
+      "name": "media_source",
+      "type": "selector",
+      "signal": "MediaSource",
+      "group": "Media",
+      "label": "Source"
+    },
+    {
+      "name": "media_cmd",
+      "type": "selector",
+      "signal": "MediaCommand",
+      "group": "Media",
+      "label": "Command"
+    },
+    {
+      "name": "profile",
+      "type": "selector",
+      "signal": "ActiveProfile",
+      "group": "Profile",
+      "label": "Profile"
+    },
+    {
+      "name": "theme",
+      "type": "selector",
+      "signal": "ThemeRequest",
+      "group": "Profile",
+      "label": "Theme"
+    },
+    {
+      "name": "units",
+      "type": "selector",
+      "signal": "Units",
+      "group": "Profile",
+      "label": "Units"
+    },
+    {
+      "name": "language",
+      "type": "selector",
+      "signal": "Language",
+      "group": "Profile",
+      "label": "Language"
+    },
+    {
+      "name": "acc_active",
+      "type": "toggle",
+      "signal": "AccActive",
+      "group": "ADAS",
+      "label": "ACC active"
+    },
+    {
+      "name": "acc_set",
+      "type": "slider",
+      "signal": "AccSetSpeed",
+      "group": "ADAS",
+      "label": "ACC set speed"
+    },
+    {
+      "name": "acc_target",
+      "type": "toggle",
+      "signal": "AccTargetDetected",
+      "group": "ADAS",
+      "label": "Target detected"
+    },
+    {
+      "name": "acc_dist",
+      "type": "slider",
+      "signal": "AccTargetDistance",
+      "group": "ADAS",
+      "label": "Target distance"
+    },
+    {
+      "name": "aeb",
+      "type": "selector",
+      "signal": "AebWarning",
+      "group": "ADAS",
+      "label": "AEB"
+    },
+    {
+      "name": "bsd_l",
+      "type": "toggle",
+      "signal": "BsdLeft",
+      "group": "ADAS",
+      "label": "BSD left"
+    },
+    {
+      "name": "bsd_r",
+      "type": "toggle",
+      "signal": "BsdRight",
+      "group": "ADAS",
+      "label": "BSD right"
+    },
+    {
+      "name": "ldw",
+      "type": "selector",
+      "signal": "LaneDepartureWarning",
+      "group": "ADAS",
+      "label": "Lane departure"
+    },
+    {
+      "name": "lka",
+      "type": "toggle",
+      "signal": "LaneAssistActive",
+      "group": "ADAS",
+      "label": "Lane assist"
+    },
+    {
+      "name": "speed_limit",
+      "type": "number",
+      "signal": "SpeedLimitSign",
+      "group": "ADAS",
+      "label": "Speed limit sign"
+    },
+    {
+      "name": "traffic_light",
+      "type": "selector",
+      "signal": "TrafficLightState",
+      "group": "ADAS",
+      "label": "Traffic light"
+    }
+  ],
+  "vehicle_model": {
+    "enabled": true,
+    "speed_signal": "VehicleSpeed",
+    "accel_signal": "AccelPedal",
+    "brake_signal": "BrakePedal",
+    "gear_signal": "GearPosition",
+    "rpm_signal": "MotorSpeed",
+    "odometer_signal": "Odometer",
+    "soc_signal": "BatterySoC",
+    "max_speed_kmh": 200,
+    "battery_kwh": 75
+  },
+  "ecu_rules": [
+    {
+      "on": {
+        "signal": "SWC_VolumeUp",
+        "edge": "rising"
+      },
+      "if": {
+        "signal": "Ignition",
+        "op": "in",
+        "value": [
+          "ACC",
+          "ON"
+        ]
+      },
+      "set": {
+        "TGT_Volume": {
+          "add": 1
+        }
+      }
+    },
+    {
+      "on": {
+        "signal": "SWC_VolumeDown",
+        "edge": "rising"
+      },
+      "if": {
+        "signal": "Ignition",
+        "op": "in",
+        "value": [
+          "ACC",
+          "ON"
+        ]
+      },
+      "set": {
+        "TGT_Volume": {
+          "add": -1
+        }
+      }
+    },
+    {
+      "on": {
+        "signal": "SWC_Mute",
+        "edge": "rising"
+      },
+      "set": {
+        "TGT_Volume": 0
+      }
+    },
+    {
+      "on": {
+        "signal": "SWC_Menu",
+        "edge": "rising"
+      },
+      "set": {
+        "TGT_ActiveScreen": "Settings"
+      }
+    },
+    {
+      "on": {
+        "signal": [
+          "SWC_Home",
+          "SWC_Back"
+        ],
+        "edge": "rising"
+      },
+      "set": {
+        "TGT_ActiveScreen": "Home"
+      }
+    },
+    {
+      "on": {
+        "signal": "SWC_Phone",
+        "edge": "rising"
+      },
+      "set": {
+        "TGT_ActiveScreen": "Phone"
+      }
+    },
+    {
+      "on": {
+        "signal": "SWC_Camera",
+        "edge": "rising"
+      },
+      "set": {
+        "TGT_ActiveScreen": "Camera"
+      }
+    },
+    {
+      "on": {
+        "signal": "GearPosition",
+        "edge": "change"
+      },
+      "if": {
+        "signal": "GearPosition",
+        "op": "==",
+        "value": "R"
+      },
+      "set": {
+        "TGT_ActiveScreen": "Camera"
+      }
+    },
+    {
+      "on": {
+        "signal": "MediaSource",
+        "edge": "change"
+      },
+      "set": {
+        "TGT_ActiveScreen": "Media"
+      }
+    },
+    {
+      "mirror": {
+        "from": "VehicleSpeed",
+        "to": "TGT_DisplayedSpeed"
+      }
+    },
+    {
+      "mirror": {
+        "from": "GearPosition",
+        "to": "TGT_DisplayedGear"
+      }
+    },
+    {
+      "mirror": {
+        "from": "Rotary_Position",
+        "to": "TGT_RotaryFocus"
+      }
+    },
+    {
+      "mirror": {
+        "from": "AebWarning",
+        "to": "TGT_AebDisplayed"
+      }
+    },
+    {
+      "mirror": {
+        "from": "ThemeRequest",
+        "to": "TGT_Theme"
+      }
+    },
+    {
+      "on": {
+        "signal": [
+          "VehicleSpeed",
+          "SeatBeltDriver"
+        ]
+      },
+      "if": [
+        {
+          "signal": "SeatBeltDriver",
+          "op": "==",
+          "value": "Unfastened"
+        },
+        {
+          "signal": "VehicleSpeed",
+          "op": ">",
+          "value": 10
+        }
+      ],
+      "set": {
+        "TGT_SeatbeltChime": 1
+      },
+      "else": {
+        "TGT_SeatbeltChime": 0
+      }
+    },
+    {
+      "on": {
+        "signal": [
+          "DoorFL",
+          "DoorFR",
+          "DoorRL",
+          "DoorRR",
+          "Trunk",
+          "Hood",
+          "VehicleSpeed"
+        ]
+      },
+      "if_any": [
+        {
+          "signal": "DoorFL",
+          "value": "Open"
+        },
+        {
+          "signal": "DoorFR",
+          "value": "Open"
+        },
+        {
+          "signal": "DoorRL",
+          "value": "Open"
+        },
+        {
+          "signal": "DoorRR",
+          "value": "Open"
+        },
+        {
+          "signal": "Trunk",
+          "value": "Open"
+        },
+        {
+          "signal": "Hood",
+          "value": "Open"
+        }
+      ],
+      "set": {
+        "TGT_DoorOpenWarning": 1
+      },
+      "else": {
+        "TGT_DoorOpenWarning": 0
+      }
+    },
+    {
+      "on": {
+        "signal": "BatterySoC"
+      },
+      "if": {
+        "signal": "BatterySoC",
+        "op": "<",
+        "value": 15
+      },
+      "set": {
+        "TGT_LowBatteryWarning": 1
+      },
+      "else": {
+        "TGT_LowBatteryWarning": 0
+      }
+    },
+    {
+      "on": {
+        "signal": "VehicleSpeed"
+      },
+      "if": {
+        "signal": "VehicleSpeed",
+        "op": ">",
+        "value": 5
+      },
+      "set": {
+        "TGT_ParkedOnlyLock": 1
+      },
+      "else": {
+        "TGT_ParkedOnlyLock": 0
+      }
+    },
+    {
+      "on": {
+        "signal": "Touch_State",
+        "edge": "change",
+        "value": "Pressed"
+      },
+      "set": {
+        "TGT_TouchAck": {
+          "add": 1
+        }
+      }
+    }
+  ]
+}

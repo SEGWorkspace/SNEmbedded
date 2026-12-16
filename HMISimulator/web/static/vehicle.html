@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vehicle HMI view · Magna HMI HIL Simulator</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vehicle.css">
+</head>
+<body>
+  <div class="viewbar">
+    <a href="./" class="back">← Control panel</a>
+    <span class="vb-title">Vehicle HMI view</span>
+    <span class="vb-source" id="vb-source">connecting…</span>
+    <span class="tag-sim">SIMULATED</span>
+  </div>
+  <div class="viewport" id="viewport">
+    <div class="stage" id="stage">
+      <section class="cluster" id="cluster"></section>
+      <section class="centre" id="centre"></section>
+    </div>
+  </div>
+  <script type="module" src="vehicle.js"></script>
+</body>
+</html>

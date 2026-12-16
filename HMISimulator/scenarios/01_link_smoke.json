@@ -1,0 +1,22 @@
+{
+  "name": "Link smoke test",
+  "description": "Checks that the target answers: feedback PDUs arrive in time and the alive counter moves.",
+  "tests": [
+    {
+      "name": "Target feedback arrives",
+      "description": "TGT_DisplayStatus and TGT_Warnings are received and not in timeout.",
+      "steps": [
+        {"wait": 0.6},
+        {"expect_timeout": {"pdu": "TGT_DisplayStatus", "state": false, "within": 2.0}},
+        {"expect_timeout": {"pdu": "TGT_Warnings", "state": false, "within": 2.0}}
+      ]
+    },
+    {
+      "name": "Alive counter increments",
+      "steps": [
+        {"wait_until": {"signal": "TGT_Alive", "op": "==", "value": 3, "timeout": 3.0}},
+        {"wait_until": {"signal": "TGT_Alive", "op": "==", "value": 5, "timeout": 1.0}}
+      ]
+    }
+  ]
+}

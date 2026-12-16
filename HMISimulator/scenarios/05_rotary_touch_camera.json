@@ -1,0 +1,41 @@
+{
+  "name": "Rotary, touch and reverse camera",
+  "setup": [
+    {"set": {"Ignition": "ON", "GearPosition": "P", "VehicleSpeed": 0}},
+    {"wait": 0.3}
+  ],
+  "tests": [
+    {
+      "name": "Rotary knob moves focus",
+      "steps": [
+        {"set": {"Rotary_Position": 10}},
+        {"expect": {"signal": "TGT_RotaryFocus", "value": 10, "within": 1.0}},
+        {"rotate": {"control": "rotary", "steps": 3, "interval": 0.05}},
+        {"expect": {"signal": "TGT_RotaryFocus", "value": 13, "within": 1.0}},
+        {"rotate": {"control": "rotary", "steps": -5, "interval": 0.05}},
+        {"expect": {"signal": "TGT_RotaryFocus", "value": 8, "within": 1.0}}
+      ]
+    },
+    {
+      "name": "Touch taps are acknowledged",
+      "steps": [
+        {"wait_until": {"signal": "TGT_TouchAck", "op": ">=", "value": 0, "timeout": 1}},
+        {"touch": {"control": "touch", "x": 960, "y": 360, "duration": 0.15}},
+        {"wait": 0.2},
+        {"touch": {"control": "touch", "x": 100, "y": 600, "duration": 0.15}},
+        {"expect": {"signal": "TGT_TouchAck", "op": ">=", "value": 2, "within": 1.0}},
+        {"swipe": {"control": "touch", "from": [1500, 360], "to": [300, 360], "duration": 0.3}}
+      ]
+    },
+    {
+      "name": "Reverse gear opens the camera",
+      "steps": [
+        {"set": {"GearPosition": "R"}},
+        {"expect": {"signal": "TGT_ActiveScreen", "value": "Camera", "within": 1.0}},
+        {"set": {"GearPosition": "P"}},
+        {"press": {"control": "swc_home"}},
+        {"expect": {"signal": "TGT_ActiveScreen", "value": "Home", "within": 1.0}}
+      ]
+    }
+  ]
+}
