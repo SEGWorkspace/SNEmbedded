@@ -62,6 +62,8 @@ Common options
   --connector <file>     Talk to the target in a customer's layout through a connector profile
                          (run, test, replay, send). --remote/--listen/... then apply to the
                          customer link; the panel, scenarios and SDKs keep the HMI signal names.
+  --mapper-dir <dir>     Signal mapper folder: profiles, customer databases, generated
+                         HIL files (http://host:port/mapper.html)    [config/connectors]
 
 test:     hmisim test [options] <scenario.json>... [--report-dir reports] [--only Test]
 replay:   hmisim replay [options] <recording.jsonl> [--speed 1.0] [--direction tx|rx|all]
@@ -295,6 +297,7 @@ static int cmd_run(const Args& a, Role role, bool ecu) {
         o.record_dir = a.get("--record-dir", "recordings");
         o.report_dir = a.get("--report-dir", "reports");
         o.connector = st.connector.get();
+        o.mapper_dir = a.get("--mapper-dir", find_default("config/connectors"));
         cs = std::make_unique<ControlServer>(e, o);
         cs->start();
         auto [h, p] = parse_endpoint(o.listen);

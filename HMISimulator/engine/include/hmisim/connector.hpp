@@ -90,6 +90,10 @@ std::vector<std::pair<std::string, double>> evaluate_rule(const MapRule& r, cons
                                                           const SignalDatabase& dst,
                                                           const std::function<double(const std::string&)>& get);
 double convert_unit(const std::string& spec, double x);   // throws on an unknown unit pair
+const std::vector<std::string>& unit_conversions();         // every unit pair convert_unit knows
+
+// Suggests a rule from one signal to another: guesses the unit conversion and an enum map ("TODO" where unsure).
+Json suggest_rule(const Signal& from, const Signal& to);
 
 // Generates a starting profile: rules for signals that match by name or VSS path, plus "todo" lists.
 Json generate_profile(const SignalDatabase& hmi, const SignalDatabase& vehicle, const std::string& vehicle_db_ref);

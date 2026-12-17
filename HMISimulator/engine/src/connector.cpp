@@ -36,6 +36,16 @@ static std::vector<std::string> names(const Json& j) {
 // A value written in a rule: number, numeric string or label of the given signal.
 static double value_for(const Signal& s, const Json& v) { return s.to_physical(v); }
 
+static std::string canon_unit(const std::string& unit);
+
+const std::vector<std::string>& unit_conversions() {
+    static const std::vector<std::string> u = {
+        "km/h->m/s", "m/s->km/h", "km/h->mph", "mph->km/h", "m/s->mph", "mph->m/s", "km->mi", "mi->km", "m->ft", "ft->m",
+        "degC->degF", "degF->degC", "degC->K", "K->degC", "%->ratio", "ratio->%", "kW->W", "W->kW", "s->ms", "ms->s",
+        "bar->kPa", "kPa->bar", "rpm->rad/s", "rad/s->rpm", "deg->rad", "rad->deg"};
+    return u;
+}
+
 double convert_unit(const std::string& spec, double x) {
     std::string u = lower(spec);
     u.erase(std::remove(u.begin(), u.end(), ' '), u.end());
@@ -382,7 +392,7 @@ std::vector<ConnectorIssue> ConnectorProfile::check(const SignalDatabase& hmi, c
                             issue("warning", where, s0->name + " " + num_key(s0->phys_min()) + "…" + num_key(s0->phys_max()) + " " + s0->unit +
                                                         " becomes " + num_key(lo) + "…" + num_key(hi) + " but " + d0->name + " holds " +
                                                         num_key(d0->phys_min()) + "…" + num_key(d0->phys_max()) + " " + d0->unit + " (clamped)");
-                        if (!s0->unit.empty() && !d0->unit.empty() && lower(s0->unit) != lower(d0->unit)) {
+                        if (!s0->unit.empty() && !d0->unit.empty() && canon_unit(s0->unit) != canon_unit(d0->unit)) {
                             bool has_unit = std::any_of(r.steps.begin(), r.steps.end(), [](const ConvStep& st) { return st.op == "unit" || st.op == "scale" || st.op == "lookup"; });
                             if (!has_unit) issue("warning", where, "units differ (" + s0->unit + " -> " + d0->unit + ") but no unit/scale conversion is set");
                         }
@@ -435,24 +445,51 @@ static std::string norm(const std::string& s) {
     return o;
 }
 
+static std::string canon_unit(const std::string& unit) {
+    std::string u = lower(unit);
+    if (u == "°c" || u == "degc" || u == "c" || u == "deg c") return "degC";
+    if (u == "°f" || u == "degf" || u == "f" || u == "deg f") return "degF";
+    if (u == "kph" || u == "km/h" || u == "kmh") return "km/h";
+    if (u == "mps" || u == "m/s") return "m/s";
+    if (u == "kw") return "kW";
+    if (u == "w") return "W";
+    if (u == "pct" || u == "percent") return "%";
+    return u;
+}
+
 static std::string unit_spec(const std::string& a, const std::string& b) {
-    std::string x = lower(a), y = lower(b);
-    auto canon = [](std::string u) {
-        if (u == "°c" || u == "degc" || u == "c") return std::string("degC");
-        if (u == "°f" || u == "degf" || u == "f") return std::string("degF");
-        if (u == "kph" || u == "km/h") return std::string("km/h");
-        if (u == "mps" || u == "m/s") return std::string("m/s");
-        if (u == "kw") return std::string("kW");
-        if (u == "w") return std::string("W");
-        return u;
-    };
-    std::string s = canon(x) + "->" + canon(y);
+    std::string s = canon_unit(a) + "->" + canon_unit(b);
     try {
         convert_unit(s, 1);
         return s;
     } catch (const std::exception&) {
         return "";
     }
+}
+
+Json suggest_rule(const Signal& from, const Signal& to) {
+    Json r = Json::object();
+    r["from"] = from.name;
+    r["to"] = to.name;
+    if (!from.unit.empty() && !to.unit.empty() && canon_unit(from.unit) != canon_unit(to.unit)) {
+        std::string u = unit_spec(from.unit, to.unit);
+        if (!u.empty()) r["unit"] = u;
+        else r["note"] = "TODO: convert " + from.unit + " to " + to.unit;
+    }
+    if (!from.enums.empty() && !to.enums.empty() && from.enums != to.enums) {
+        Json m = Json::object();
+        bool all = true;
+        for (auto& [raw, label] : from.enums) {
+            std::string hit;
+            for (auto& [r2, l2] : to.enums)
+                if (norm(l2) == norm(label) || norm(l2).rfind(norm(label), 0) == 0) { hit = l2; break; }
+            if (hit.empty()) all = false;
+            m[label] = hit.empty() ? Json("TODO") : Json(hit);
+        }
+        r["map"] = m;
+        if (!all) r["note"] = "TODO: complete the enum map";
+    }
+    return r;
 }
 
 Json generate_profile(const SignalDatabase& hmi, const SignalDatabase& veh, const std::string& vehicle_db_ref) {
@@ -475,30 +512,7 @@ Json generate_profile(const SignalDatabase& hmi, const SignalDatabase& veh, cons
         }
         return best;
     };
-    auto make_rule = [&](const Signal& from, const Signal& to) {
-        Json r = Json::object();
-        r["from"] = from.name;
-        r["to"] = to.name;
-        if (!from.unit.empty() && !to.unit.empty() && lower(from.unit) != lower(to.unit)) {
-            std::string u = unit_spec(from.unit, to.unit);
-            if (!u.empty()) r["unit"] = u;
-            else r["note"] = "TODO: convert " + from.unit + " to " + to.unit;
-        }
-        if (!from.enums.empty() && !to.enums.empty() && from.enums != to.enums) {
-            Json m = Json::object();
-            bool all = true;
-            for (auto& [raw, label] : from.enums) {
-                std::string hit;
-                for (auto& [r2, l2] : to.enums)
-                    if (norm(l2) == norm(label) || norm(l2).rfind(norm(label), 0) == 0) { hit = l2; break; }
-                if (hit.empty()) all = false;
-                m[label] = hit.empty() ? Json("TODO") : Json(hit);
-            }
-            r["map"] = m;
-            if (!all) r["note"] = "TODO: complete the enum map";
-        }
-        return r;
-    };
+    auto make_rule = [](const Signal& from, const Signal& to) { return suggest_rule(from, to); };
     Json tx = Json::array(), rx = Json::array(), todo_tx = Json::array(), todo_rx = Json::array(), unused = Json::array();
     for (auto* s : hmi.all_signals()) {
         if (is_e2e_signal(hmi, *s)) continue;

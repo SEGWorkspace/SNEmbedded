@@ -1,0 +1,35 @@
+VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: HMI_SIM THOR
+
+BO_ 1280 HMI_Buttons: 8 HMI_SIM
+ SG_ Btn_Code : 0|8@1+ (1,0) [0|255] "" THOR
+ SG_ Knob_Delta : 8|8@1- (1,0) [-128|127] "" THOR
+ SG_ Knob_Push : 16|1@1+ (1,0) [0|1] "" THOR
+
+BO_ 1281 Vehicle_State: 8 HMI_SIM
+ SG_ Speed_Kph : 7|16@0+ (0.01,0) [0|320] "km/h" THOR
+ SG_ Gear : 16|3@1+ (1,0) [0|7] "" THOR
+ SG_ Ignition : 19|2@1+ (1,0) [0|3] "" THOR
+ SG_ Outside_Temp : 24|8@1- (0.5,-40) [-40|87.5] "degC" THOR
+ SG_ Soc_Pct : 32|7@1+ (1,0) [0|100] "%" THOR
+
+BO_ 1536 Thor_Display: 8 THOR
+ SG_ Screen : 0|4@1+ (1,0) [0|15] "" HMI_SIM
+ SG_ Volume : 4|6@1+ (1,0) [0|63] "" HMI_SIM
+ SG_ Shown_Speed : 16|16@1+ (0.1,0) [0|400] "km/h" HMI_SIM
+ SG_ Warn_Flags : 32|8@1+ (1,0) [0|255] "" HMI_SIM
+
+CM_ BO_ 1280 "Steering wheel and rotary inputs, sent by the HMI simulator";
+CM_ BO_ 1536 "What the Thor HMI shows, sent back to the simulator";
+BA_ "GenMsgCycleTime" BO_ 1280 20;
+BA_ "GenMsgCycleTime" BO_ 1281 50;
+BA_ "GenMsgCycleTime" BO_ 1536 100;
+VAL_ 1280 Btn_Code 0 "NONE" 1 "VOL_UP" 2 "VOL_DOWN" 3 "MUTE" 4 "NEXT" 5 "PREV" 6 "MENU" 7 "HOME" 8 "BACK" ;
+VAL_ 1281 Gear 0 "P" 1 "R" 2 "N" 3 "D" ;
+VAL_ 1281 Ignition 0 "OFF" 1 "ACC" 2 "RUN" 3 "START" ;
+VAL_ 1536 Screen 0 "HOME" 1 "MEDIA" 2 "NAV" 3 "CLIMATE" 4 "PHONE" 5 "SETTINGS" 6 "CAMERA" ;

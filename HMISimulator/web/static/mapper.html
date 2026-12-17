@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signal Mapper · Magna HMI HIL Simulator</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="mapper.css">
+</head>
+<body class="mapper">
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="5" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="19" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.2 6c6 0 4.8 6 9.6 6M7.2 18c6 0 4.8-6 9.6-6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      <div>
+        <div class="title">Signal Mapper</div>
+        <div class="sub"><span id="hmi-name">HMI</span> ⇄ <span id="veh-name">no customer database</span></div>
+      </div>
+    </div>
+    <div class="meta-fields">
+      <label>Connector <input id="f-name" placeholder="Customer connector" spellcheck="false"></label>
+      <label>Customer <input id="f-customer" placeholder="Customer" spellcheck="false"></label>
+      <label>Version <input id="f-version" class="short" placeholder="1.0" spellcheck="false"></label>
+    </div>
+    <div class="actions">
+      <span class="dot bad" id="conn" title="Not connected"></span>
+      <button id="btn-new" title="Start an empty mapping">New</button>
+      <button id="btn-open" title="Open a saved mapping or load a customer database">Open…</button>
+      <button id="btn-auto" title="Draw wires for signals that match by name or VSS path">Auto-match</button>
+      <button id="btn-undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="btn-generate" class="primary" title="Write the connector profile, customer database and run scripts">Generate HIL files</button>
+      <a class="btn-link" href="./" title="Back to the control panel">Control panel ↗</a>
+    </div>
+  </header>
+
+  <main class="map-layout">
+    <section class="board" id="board">
+      <div class="side panel" id="side-hmi">
+        <div class="panel-head">HMI signals <small>fixed · simulator side</small></div>
+        <div class="side-tools">
+          <input id="q-hmi" placeholder="Search HMI signals or VSS…" spellcheck="false">
+          <select id="dir-hmi"><option value="">TX + RX</option><option value="tx">TX only</option><option value="rx">RX only</option></select>
+          <label class="check" title="Show only signals without a wire"><input type="checkbox" id="un-hmi"> unmapped</label>
+        </div>
+        <div class="sig-list scroll" id="list-hmi"></div>
+      </div>
+      <div class="gutter" id="gutter">
+        <div class="gutter-legend">
+          <span><i class="lg tx"></i>TX · HMI → target</span>
+          <span><i class="lg rx"></i>RX · target → HMI</span>
+          <span><i class="lg err"></i>has an error</span>
+          <p>Drag from a ● to a signal on the other side. Drop more HMI buttons on one target signal for a button code, or more flags for a bit field.</p>
+        </div>
+      </div>
+      <div class="side panel" id="side-veh">
+        <div class="panel-head">Vehicle signals <small id="veh-sub">customer · target side</small></div>
+        <div class="side-tools">
+          <input id="q-veh" placeholder="Search customer signals…" spellcheck="false">
+          <select id="dir-veh"><option value="">TX + RX</option><option value="tx">TX only</option><option value="rx">RX only</option></select>
+          <label class="check"><input type="checkbox" id="un-veh"> unmapped</label>
+        </div>
+        <div class="sig-list scroll" id="list-veh">
+          <div class="empty" id="veh-empty">
+            <p>Load the customer's signal database (JSON or DBC) to start.</p>
+            <button class="primary" id="btn-load-empty">Load customer database…</button>
+          </div>
+        </div>
+      </div>
+      <svg class="wires" id="wires"></svg>
+    </section>
+
+    <aside class="inspect">
+      <div class="panel editor-panel">
+        <div class="panel-head">Rule <small id="rule-sub">select a wire</small></div>
+        <div class="scroll" id="editor"><p class="muted pad">Click a wire or a mapped signal to edit its conversion. Drag between the two lists to create a rule.</p></div>
+      </div>
+      <div class="panel check-panel">
+        <div class="panel-head">Check <small id="check-sub">—</small></div>
+        <div class="coverage" id="coverage"></div>
+        <div class="scroll issues" id="issues"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <dialog id="open-dialog">
+    <h3>Open</h3>
+    <p class="muted">Files in <span class="mono" id="open-folder">the mapper folder</span>. A saved mapping brings its customer database with it.</p>
+    <div class="open-cols">
+      <div>
+        <h4>Saved mappings</h4>
+        <div class="file-list" id="open-profiles"></div>
+      </div>
+      <div>
+        <h4>Customer databases</h4>
+        <div class="file-list" id="open-dbs"></div>
+        <h4>From this computer</h4>
+        <div class="upload">
+          <input type="file" id="upload" accept=".json,.dbc">
+          <label title="For DBC files: messages sent by these nodes come from the target (RX). Comma separated.">Target ECU nodes (DBC) <input id="rx-nodes" placeholder="e.g. IVI, THOR" spellcheck="false"></label>
+        </div>
+      </div>
+    </div>
+    <div class="btn-row end"><button onclick="this.closest('dialog').close()">Close</button></div>
+  </dialog>
+
+  <dialog id="gen-dialog">
+    <h3>Generate HIL files</h3>
+    <p class="muted">Writes a folder with the connector profile, the customer database with this target link, run scripts for Linux and Windows, and a README.</p>
+    <div class="gen-form">
+      <label>Folder name <input id="g-name" spellcheck="false"></label>
+      <label>Transport <select id="g-type"><option value="udp">UDP</option><option value="tcp_client">TCP client</option><option value="tcp_server">TCP server</option></select></label>
+      <label>Protocol <select id="g-proto"><option value="soad">AUTOSAR SoAd</option><option value="someip">SOME/IP</option><option value="raw">Raw</option></select></label>
+      <label>Target (Thor) address <input id="g-remote" placeholder="192.168.1.20:50000" spellcheck="false"></label>
+      <label>Listen on this PC <input id="g-listen" placeholder="0.0.0.0:50001" spellcheck="false"></label>
+    </div>
+    <div class="gen-warn" id="g-warn" hidden></div>
+    <div class="gen-result" id="g-result" hidden></div>
+    <div class="btn-row end">
+      <button onclick="this.closest('dialog').close()">Close</button>
+      <button id="g-overwrite" hidden>Overwrite folder</button>
+      <button class="primary" id="g-go">Generate</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="mapper.js"></script>
+</body>
+</html>

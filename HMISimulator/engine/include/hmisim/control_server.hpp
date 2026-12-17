@@ -18,6 +18,7 @@
 namespace hmisim {
 
 class VehicleConnector;
+class SignalMapper;
 
 struct ControlServerOptions {
     std::string listen = "127.0.0.1:8600";   // use 0.0.0.0:8600 to allow other PCs on the LAN
@@ -26,6 +27,7 @@ struct ControlServerOptions {
     std::string record_dir = ".";
     std::string report_dir = "reports";
     VehicleConnector* connector = nullptr;    // set when the target is reached through a connector
+    std::string mapper_dir;                   // signal mapper folder (profiles, customer databases, generated files)
 };
 
 class ControlServer {
@@ -60,6 +62,7 @@ private:
 
     Engine& e_;
     ControlServerOptions opt_;
+    std::unique_ptr<SignalMapper> mapper_;
     net::Socket listener_;
     uint16_t port_ = 0;
     std::atomic<bool> running_{false};

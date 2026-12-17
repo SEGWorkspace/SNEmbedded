@@ -12,6 +12,7 @@
 #include "hmisim/control_server.hpp"
 #include "hmisim/ecu_rules.hpp"
 #include "hmisim/engine.hpp"
+#include "hmisim/mapper.hpp"
 #include "hmisim/protocol.hpp"
 #include "hmisim/scenario.hpp"
 
@@ -710,6 +711,89 @@ TEST(connector_end_to_end) {
     CHECK(r.vehicle->wait_for([&] { return r.vehicle->status(fed[0]).tx_count > n0; }, 0.5));
     auto st = r.conn->stats();
     CHECK(st["tx_updates"].as_number() > 0 && st["rx_updates"].as_number() > 0 && st["errors"].as_number() == 0);
+}
+
+// ------------------------------------------------------------------ signal mapper backend
+TEST(mapper_commands_and_files) {
+    auto hmi = SignalDatabase::load(src("config/magna_hmi.json"));
+    fs::path dir = fs::temp_directory_path() / "hmisim_mapper_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    fs::copy(src("config/connectors/example_oem_vehicle.json"), dir / "oem.json");
+    SignalMapper m(hmi, dir.string());
+    auto call = [&](const std::string& cmd, Json req) {
+        Json r = Json::object();
+        m.handle(cmd, req, r);
+        return r;
+    };
+    CHECK(mapper_slug("My Customer v2!") == "my_customer_v2");
+    Json info = call("mapper_info", Json::object());
+    CHECK(info["units"].size() > 10);
+    Json list = call("mapper_list", Json::object());
+    CHECK(list["databases"].size() == 1 && list["databases"][0].str("file") == "oem.json");
+    Json q = Json::object();
+    q["file"] = "../../etc/passwd";
+    THROWS(call("mapper_load_db", q));
+    q["file"] = "oem.json";
+    Json veh = call("mapper_load_db", q)["vehicle"];
+    CHECK(veh["pdus"].as_number() == 12);
+    CHECK(veh["raw"].contains("ecu_rules"));   // raw keeps the fake ECU rules
+    // suggest: unit and enum map guessed
+    Json s = Json::object();
+    s["vehicle_db"] = veh["raw"];
+    s["dir"] = "tx";
+    s["from"] = "VehicleSpeed";
+    s["to"] = "VehSpd_Mps";
+    CHECK(call("mapper_suggest", s)["rule"].str("unit") == "km/h->m/s");
+    // check + preview on the shipped profile
+    Json prof = Json::parse_file(src("config/connectors/example_oem_connector.json"));
+    Json c = Json::object();
+    c["profile"] = prof;
+    c["vehicle_db"] = veh["raw"];
+    Json chk = call("mapper_check", c);
+    CHECK(chk["errors"].as_number() == 0 && chk["rules"].size() == prof["tx"].size() + prof["rx"].size());
+    Json pv = c;
+    pv["dir"] = "tx";
+    int idx = -1;
+    for (int i = 0; i < static_cast<int>(prof["tx"].size()); ++i)
+        if (prof["tx"][i].str("from") == "GearPosition") idx = i;
+    pv["index"] = idx;
+    Json in = Json::object();
+    in["GearPosition"] = "R";
+    pv["inputs"] = in;
+    Json out = call("mapper_preview", pv)["outputs"];
+    CHECK(out.size() == 1 && out[0].str("text") == "REVERSE");
+    // a broken rule is reported, not thrown
+    Json bad = prof;
+    Json rules = Json::array();
+    rules.push_back(Json::parse(R"({"kind": "nonsense", "from": "A", "to": "B"})"));
+    bad["tx"] = rules;
+    c["profile"] = bad;
+    CHECK(call("mapper_check", c)["errors"].as_number() == 1);
+    // save: files, scripts, no silent overwrite
+    Json sv = Json::object();
+    sv["name"] = "Test OEM";
+    sv["profile"] = prof;
+    sv["vehicle_db"] = veh["raw"];
+    sv["target"] = Json::parse(R"({"type": "udp", "protocol": "soad", "remote": "192.168.1.20:41000", "listen": "0.0.0.0:41001"})");
+    Json saved = call("mapper_save", sv);
+    CHECK(saved.boolean("saved"));
+    CHECK(fs::exists(dir / "test_oem" / "test_oem_connector.json") && fs::exists(dir / "test_oem" / "run_hil.bat"));
+    CHECK(fs::exists(dir / "test_oem" / "run_fake_ecu.sh"));
+    auto gp = ConnectorProfile::load((dir / "test_oem" / "test_oem_connector.json").string());
+    auto gdb = SignalDatabase::load(gp.vehicle_db);
+    CHECK(gdb.transports[0].remote == "192.168.1.20:41000");
+    int errors = 0;
+    for (auto& i : gp.check(hmi, gdb)) errors += i.level == "error";
+    CHECK(errors == 0);
+    CHECK(!call("mapper_save", sv).boolean("saved"));
+    sv["overwrite"] = true;
+    CHECK(call("mapper_save", sv).boolean("overwritten"));
+    Json op = Json::object();
+    op["file"] = "test_oem/test_oem_connector.json";
+    Json opened = call("mapper_open", op);
+    CHECK(opened["profile"]["tx"].size() == prof["tx"].size() && opened.str("vehicle_file") == "test_oem/test_oem_vehicle.json");
+    fs::remove_all(dir);
 }
 
 int main(int argc, char** argv) {
