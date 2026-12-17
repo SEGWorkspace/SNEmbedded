@@ -1,0 +1,19 @@
+{
+  "name": "netra-car-models",
+  "version": "0.1.0",
+  "description": "NetraInno HyperDrive - original procedural 3D car designs",
+  "scripts": {
+    "serve": "npx --yes http-server -c-1 -p 8080 .",
+    "export": "node tools/export-glb.mjs",
+    "render": "node tools/render.mjs"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  },
+  "type": "module",
+  "private": true
+}

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NetraInno HyperDrive · 3D Model Studio</title>
+  <style>
+    :root { --bg: #0b0d10; --panel: rgba(18, 21, 26, 0.86); --line: #262b33; --text: #e8ecf1; --muted: #8a94a3; --accent: #5fd0ff; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif; overflow: hidden; }
+    #stage { position: fixed; inset: 0; }
+    header { position: fixed; top: 18px; left: 24px; z-index: 2; pointer-events: none; }
+    header .brand { font-size: 12px; letter-spacing: 0.32em; color: var(--muted); text-transform: uppercase; }
+    header h1 { margin: 2px 0 0; font-size: 34px; font-weight: 300; letter-spacing: 0.04em; }
+    header h1 b { font-weight: 700; }
+    header .tag { color: var(--muted); margin-top: 2px; }
+    #lineup { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; gap: 8px; padding: 14px 20px; overflow-x: auto;
+      background: linear-gradient(to top, rgba(11,13,16,0.95), rgba(11,13,16,0)); }
+    #lineup button { flex: 0 0 auto; min-width: 120px; text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line);
+      background: var(--panel); color: var(--text); cursor: pointer; font: inherit; }
+    #lineup button small { display: block; color: var(--muted); font-size: 11px; }
+    #lineup button.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+    #specs { position: fixed; top: 18px; right: 20px; z-index: 2; width: 270px; padding: 16px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(8px); }
+    #specs h2 { margin: 0 0 2px; font-size: 13px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; }
+    #specs dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 10px 0 12px; }
+    #specs dt { color: var(--muted); }
+    #specs dd { margin: 0; text-align: right; }
+    .swatches { display: flex; gap: 8px; margin: 6px 0 14px; }
+    .swatches button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff3; cursor: pointer; padding: 0; }
+    .swatches button.active { border-color: #fff; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row button { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #1b2028; color: var(--text); cursor: pointer; font: inherit; font-size: 12px; }
+    .row button:hover, #lineup button:hover { border-color: #3a4250; }
+    #hint { position: fixed; left: 24px; bottom: 86px; z-index: 2; color: var(--muted); font-size: 12px; }
+    @media (max-width: 720px) { #specs { top: auto; bottom: 84px; right: 10px; left: 10px; width: auto; } header h1 { font-size: 24px; } #hint { display: none; } }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+  <header>
+    <div class="brand">NetraInno HyperDrive</div>
+    <h1 id="title"><b>—</b></h1>
+    <div class="tag" id="tagline"></div>
+  </header>
+  <aside id="specs">
+    <h2 id="segment"></h2>
+    <dl id="dl"></dl>
+    <div class="swatches" id="swatches"></div>
+    <div class="row">
+      <button id="spin">Auto-rotate: on</button>
+      <button id="showroom">Line-up view</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="export">Download .glb</button>
+      <button id="shot">Screenshot</button>
+    </div>
+  </aside>
+  <div id="hint">Drag to orbit · scroll to zoom · right-drag to pan</div>
+  <nav id="lineup"></nav>
+  <script type="module" src="./src/viewer.js"></script>
+</body>
+</html>
