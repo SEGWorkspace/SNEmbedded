@@ -30,6 +30,17 @@ def over_budget(ctx: Context):
             if f:
                 items.append((f, p.task_budget_us, f"task '{t['name']}'"))
     for fn, budget, what in items:
+        if fn.wcet_cycles is not None and p.cpu_mhz:
+            us = fn.wcet_cycles / p.cpu_mhz
+            if us > budget:
+                yield ctx.finding(
+                    "TIM-01", fn.file, fn.line,
+                    f"{fn.name}() ({what}) needs up to {fn.wcet_cycles} cycles = {us:.1f} µs at {p.cpu_mhz:g} MHz "
+                    f"(worst case from the machine code), over the {budget:g} µs budget.",
+                    "Move the long loops out of interrupt context (set a flag and do the work in a task), or split "
+                    "the work over several activations.",
+                    function=fn.id, symbol=fn.name)
+            continue
         if fn.cost is None:
             continue
         us = _us(ctx, fn.cost)

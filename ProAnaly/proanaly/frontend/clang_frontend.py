@@ -1096,7 +1096,7 @@ class Extractor:
             self.expr(init, READ)
             self._check_conversion(c.type, init, c)
             self.record(c, WRITE, c)
-            self._flow_event(None, init, c, lhs_id=v.id)
+            self._flow_event(None, init, c, lhs_id=v.id, op="init")
             fn_name = self._alloc_call(init)
             if fn_name:
                 self.event("alloc", c, var=v.id, name=c.spelling, func=fn_name, offset=c.location.offset)
@@ -1153,7 +1153,7 @@ class Extractor:
             op = bop(c)
             ch = children(c)
             if len(ch) == 2:
-                self._flow_event(ch[0], ch[1], c)
+                self._flow_event(ch[0], ch[1], c, op=op)
             if len(ch) != 2:
                 return
             l, r = ch
@@ -1171,6 +1171,11 @@ class Extractor:
                 return
             operand = ch[0]
             if op in ("x++", "x--", "++x", "--x"):
+                if self.ctx is not None:
+                    v = self._ref_var(operand)
+                    if v is not None:
+                        self.event("assign", c, lhs=self.var_id(v), op="+=" if "+" in op else "-=", value=1,
+                                   text="1", offset=c.location.offset)
                 self.expr(operand, READ_WRITE)
             elif op == "&":
                 self.expr(operand, ADDRESS_OF)
@@ -1737,10 +1742,19 @@ class Extractor:
             e = strip(ch[0])
         return self._ref_var(e) if e is not None else None
 
-    def _flow_event(self, lhs, rhs, at, lhs_id: Optional[str] = None) -> None:
-        """Data flow 'lhs <- rhs' for taint tracking and unchecked-result checks."""
+    def _flow_event(self, lhs, rhs, at, lhs_id: Optional[str] = None, op: str = "=") -> None:
+        """Data flow 'lhs <- rhs' for taint tracking and unchecked-result checks, plus an 'assign' event
+        (direct variable, operator, constant value or right-hand text) for the value range analysis."""
         if self.ctx is None or rhs is None:
             return
+        direct = self.var_id(self._ref_var(lhs)) if lhs is not None and self._ref_var(lhs) is not None else lhs_id
+        if direct:
+            try:
+                val = evaluate(rhs)
+            except Exception:          # pragma: no cover
+                val = None
+            self.event("assign", at, lhs=direct, op=op, value=val if isinstance(val, int) else None,
+                       text=text_of(rhs, 120), offset=at.location.offset)
         if lhs_id is None:
             lv = self._ref_var(lhs) if lhs is not None else None
             if lv is None and lhs is not None:

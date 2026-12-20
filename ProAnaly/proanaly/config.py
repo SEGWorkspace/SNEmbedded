@@ -31,6 +31,7 @@ class Profile:
     cycles_per_statement: float = 4.0
     isr_budget_us: float = 50.0        # longest acceptable ISR run time, 0 = not checked
     task_budget_us: float = 0.0        # longest acceptable run of one task activation, 0 = not checked
+    flash_wait_states: int = 0         # extra cycles per memory access in the WCET model (wcet.py)
     # RTOS / multicore: lock functions that protect data between tasks or cores
     lock_enter: list[str] = field(default_factory=lambda: ["GetSpinlock", "TryToGetSpinlock", "GetResource",
                                                            "xSemaphoreTake*", "osMutexAcquire", "pthread_mutex_lock",

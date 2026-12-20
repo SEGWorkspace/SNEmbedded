@@ -19,7 +19,7 @@
   /* ---------- tabs ---------- */
   const PAGES = [["overview", "Overview"], ["findings", "Analysis"], ["memory", "Memory"], ["relations", "Relations"],
     ["symbols", "Symbols"], ["system", "Tasks & timing"], ["architecture", "ASIL & trace"], ["quality", "Metrics"], ["impact", "Change impact"],
-    ["code", "Code"], ["compliance", "Compliance"], ["recommendations", "Safety measures"]];
+    ["timeline", "Timeline & WCET"], ["code", "Code"], ["compliance", "Compliance"], ["recommendations", "Safety measures"]];
   const rendered = {};
   function show(id) {
     document.querySelectorAll("section.page").forEach(s => s.classList.toggle("active", s.id === "page-" + id));
@@ -708,6 +708,7 @@
     h += '<h3>Struct layout</h3><div class="legend"><span><i style="background:#111"></i>field</span><span><i style="background:#FDE8EB;border:1px dashed #C8102E"></i>padding</span></div>';
     const lays = Q.layouts.slice().sort((a, b) => (b.saving || 0) - (a.saving || 0) || b.padding - a.padding);
     h += lays.length ? lays.map(st => `<div class="card"><b class="mono">${esc(st.name || st.type)}</b> <span class="small muted">${esc(st.kind)} · ${st.size} B · align ${st.align}${st.packed ? " · packed" : ""} · ${esc(st.file)}:${st.line}${st.instances ? ` · ${st.instances} instance(s)` : ""}</span>${st.padding ? ` <span class="chip red">${st.padding} B padding</span>` : ""}<div style="margin-top:8px">${layoutBar(st)}</div>${st.best ? `<div class="small" style="margin-top:6px"><b>Better order:</b> <span class="mono">${st.best.order.map(esc).join(", ")}</span> → ${st.best.size} B${st.saving ? `, saves ${fmtB(st.saving)} in total` : ""}. Check that the layout is not fixed by a protocol or NvM block.</div>` : ""}${st.packed ? '<div class="small muted">Packed: fields may be unaligned, which is slow or faults on some CPUs.</div>' : ""}</div>`).join("") : '<div class="empty">No structs found.</div>';
+    h += rangeSection();
     el.innerHTML = h;
     const draw = () => { const f = sorted[+$("#his-sel").value]; $("#his-radar").innerHTML = f ? radar(f.values, Q.limits, f.name) : ""; };
     if (sorted.length) { $("#his-sel").onchange = draw; draw(); }
@@ -742,6 +743,101 @@
     h += "<h3>New findings in the changed code</h3>" + flist(I.findings.introduced) + "<h3>Fixed since the base version</h3>" + flist(I.findings.fixed);
     el.innerHTML = h;
     bindLinks(el);
+  }
+
+  /* ---------- timeline & WCET ---------- */
+  const fmtUs = v => v == null ? "" : v < 0 ? "∞" : v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 1 : 2) + " ms" : (+v).toFixed(v < 10 ? 2 : 1) + " µs";
+  function gantt(S, core, t0, t1) {
+    const ents = S.entities.filter(e => e.core === core && e.periodic);
+    if (!ents.length) return "";
+    const W = 980, lw = 150, rh = 26, gap = 8, top = 22;
+    const H = top + ents.length * (rh + gap) + 26, span = Math.max(t1 - t0, 1e-6), sx = t => lw + (t - t0) / span * (W - lw - 36);
+    const row = {}; ents.forEach((e, i) => row[e.name] = top + i * (rh + gap));
+    const hz = {}; S.hazards.forEach(h => hz[h.preempted + "|" + h.by] = h);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="Schedule of core ${core}">`;
+    const step = niceStep(span / 8);
+    for (let t = Math.ceil(t0 / step) * step; t <= t1 + 1e-9; t += step) {
+      s += `<line x1="${sx(t)}" x2="${sx(t)}" y1="${top - 6}" y2="${H - 22}" stroke="#E5E7EB"/><text x="${sx(t)}" y="${H - 8}" font-size="10.5" text-anchor="middle" fill="#6B7280">${fmtUs(t)}</text>`;
+    }
+    ents.forEach(e => {
+      const y = row[e.name];
+      s += `<text x="${lw - 8}" y="${y + rh / 2 + 4}" text-anchor="end" font-size="12" fill="#111">${e.kind === "isr" ? "⚡ " : ""}${esc(e.name.slice(0, 20))}</text><rect x="${lw}" y="${y}" width="${W - lw - 36}" height="${rh}" fill="#F7F7F8"/>`;
+    });
+    S.segments.forEach(g => {
+      if (g.core !== core || g.end < t0 || g.start > t1 || row[g.name] == null) return;
+      const a = sx(Math.max(g.start, t0)), b = sx(Math.min(g.end, t1));
+      s += `<rect x="${a}" y="${row[g.name] + 3}" width="${Math.max(b - a, 0.8)}" height="${rh - 6}" fill="${g.kind === "isr" ? "#C8102E" : "#111"}"><title>${esc(g.name)} job ${g.job}: ${fmtUs(g.start)} – ${fmtUs(g.end)}</title></rect>`;
+    });
+    S.preemptions.forEach(p => {
+      if (p.core !== core || p.time < t0 || p.time > t1 || row[p.preempted] == null) return;
+      const h = hz[p.preempted + "|" + p.by], x = sx(p.time), y = row[p.preempted];
+      s += `<path d="M${x - 5} ${y - 1} L${x + 5} ${y - 1} L${x} ${y + 7} Z" fill="${h ? "#C8102E" : "#9CA3AF"}" stroke="#fff" stroke-width=".8"><title>${esc(p.by)} preempts ${esc(p.preempted)} at ${fmtUs(p.time)}${h ? " – writes " + h.vars.map(esc).join(", ") : ""}</title></path>`;
+    });
+    S.misses.forEach(m => {
+      if (m.core !== core || m.finish < t0 || m.finish > t1 || row[m.name] == null) return;
+      const x = sx(m.finish), y = row[m.name] + rh / 2;
+      s += `<g stroke="#C8102E" stroke-width="2.4"><line x1="${x - 6}" y1="${y - 6}" x2="${x + 6}" y2="${y + 6}"/><line x1="${x - 6}" y1="${y + 6}" x2="${x + 6}" y2="${y - 6}"/></g><title>${esc(m.name)} job ${m.job} finished at ${fmtUs(m.finish)}, deadline ${fmtUs(m.deadline)}</title>`;
+      if (m.deadline >= t0) s += `<line x1="${sx(m.deadline)}" x2="${sx(m.deadline)}" y1="${row[m.name]}" y2="${row[m.name] + rh}" stroke="#C8102E" stroke-dasharray="3 2"/>`;
+    });
+    return s + "</svg>";
+  }
+  function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x || 1))); return [1, 2, 5, 10].map(m => m * p).find(v => v >= x) || p * 10; }
+  function renderTimeline() {
+    const T = D.timeline || {}, S = T.schedule, Wc = T.wcet, el = $("#page-timeline");
+    let h = '<h2>Timeline and worst-case execution time</h2><p class="lead">How tasks and interrupts share each core under fixed-priority preemptive scheduling, whether every deadline holds, where a preemption can tear shared data, and how long each function can run in the compiled code.</p>';
+    if (!S && !Wc) { el.innerHTML = h + '<div class="empty">No schedule or WCET data. Give periods in proanaly_os.json (period_ms, deadline_ms, wcet_us) for the timeline, and a linked .elf (--elf) for worst-case cycles from the machine code.</div>'; return; }
+    if (S && !S.cores.some(c => c.rows.some(r => r.T))) {
+      h += '<div class="card small muted">Tasks and interrupts were found, but none has a period. Add period_ms (and deadline_ms, wcet_us if known) per task and ISR in proanaly_os.json to simulate the schedule and check response times.</div>';
+    }
+    if (S && S.cores.some(c => c.rows.some(r => r.T))) {
+      const rmb = c => { const n = c.rows.filter(r => r.T).length || 1; return n * (Math.pow(2, 1 / n) - 1); };
+      const rows = S.cores.flatMap(c => c.rows), miss = rows.filter(r => !r.ok).length;
+      h += '<div class="tiles">' + S.cores.map(c => tile(`Core ${c.core} load`, (c.utilization * 100).toFixed(1) + " %", c.utilization > 1 ? "overloaded" : c.utilization > rmb(c) ? `above the ${(rmb(c) * 100).toFixed(0)} % RM bound: see response times` : `within the ${(rmb(c) * 100).toFixed(0)} % RM bound`, c.utilization > 1)).join("") +
+        tile("Deadlines at risk", miss, `of ${rows.filter(r => r.T).length} periodic tasks / ISRs`, miss > 0) +
+        tile("Preemption hazards", S.hazards.length, `${S.preemptions.length} preemptions in ${fmtUs(S.horizon_us)}`, S.hazards.length > 0) + "</div>";
+      const maxT = Math.max(...rows.map(r => r.T || 0), 1);
+      const win0 = Math.min(S.horizon_us, maxT * 2);
+      h += `<div class="card"><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><b>Schedule</b><label class="small">Window <select id="tl-win">${[win0 / 4, win0 / 2, win0, S.horizon_us].filter((v, i, a) => v > 0 && a.indexOf(v) === i).map(v => `<option value="${v}"${v === win0 ? " selected" : ""}>${fmtUs(v)}</option>`).join("")}</select></label><label class="small">From <input id="tl-from" type="range" min="0" max="${Math.max(S.horizon_us - 1, 0)}" step="${niceStep(S.horizon_us / 200)}" value="0" style="vertical-align:middle;width:220px"> <span id="tl-from-v">0 µs</span></label></div>
+        <div class="legend"><span><i style="background:#111"></i>task runs</span><span><i style="background:#C8102E"></i>interrupt runs</span><span><i style="background:#C8102E;clip-path:polygon(0 0,100% 0,50% 100%)"></i>preempted while the preempter writes shared data</span><span><i style="background:#9CA3AF;clip-path:polygon(0 0,100% 0,50% 100%)"></i>harmless preemption</span><span><b style="color:#C8102E">✕</b> deadline missed</span></div><div id="tl-gantt"></div>
+        <div class="small muted">Simulated from time 0 with all offsets as configured, for ${fmtUs(S.horizon_us)} (the hyperperiod, capped). Execution times: configured wcet_us first, then machine-code WCET, then the source estimate.</div></div>`;
+      h += "<h3>Response-time analysis</h3>" + S.cores.map(c => `<div class="card"><b>Core ${c.core}</b> <span class="small muted">utilization ${(c.utilization * 100).toFixed(1)} %</span><table style="margin-top:8px"><thead><tr><th>Task / ISR</th><th class="num">Priority</th><th class="num">C (WCET)</th><th>C from</th><th class="num">Period T</th><th class="num">Deadline D</th><th class="num">Worst response R</th><th>Result</th></tr></thead><tbody>` +
+        c.rows.map(r => `<tr><td>${r.kind === "isr" ? '<span class="chip red">ISR</span> ' : ""}${r.entry >= 0 ? `<span class="linkish" data-fnname="${esc(F[r.entry].name)}">${esc(r.name)}</span>` : esc(r.name)}</td><td class="num">${r.priority ?? ""}</td><td class="num">${fmtUs(r.C)}</td><td class="small">${esc(r.C_source || "")}</td><td class="num">${r.T ? fmtUs(r.T) : '<span class="muted">sporadic</span>'}</td><td class="num">${r.D ? fmtUs(r.D) : r.T ? fmtUs(r.T) : ""}</td><td class="num"${r.ok ? "" : ' style="color:#C8102E;font-weight:700"'}>${r.R == null ? "" : fmtUs(r.R)}</td><td>${r.T ? (r.ok ? '<span class="chip">meets deadline</span>' : '<span class="chip red">can miss</span>') : ""}</td></tr>`).join("") + "</tbody></table></div>").join("");
+      h += "<h3>Preemption hazards</h3>" + (S.hazards.length ? S.hazards.map(z => `<div class="rec"><h4><span class="chip red">${z.count}×</span> ${esc(z.by)} preempts ${esc(z.preempted)} <span class="small muted">core ${z.core}, first at ${fmtUs(z.first)}</span></h4><div class="small">${esc(z.by)} writes ${z.vars.map(v => `<span class="linkish mono" data-varname="${esc(v)}">${esc(v)}</span>`).join(", ")} while ${esc(z.preempted)} is using ${z.vars.length > 1 ? "them" : "it"}. Protect the access in ${esc(z.preempted)} with a critical section (SuspendAllInterrupts / taskENTER_CRITICAL), copy the data atomically, or move the update into one context.</div></div>`).join("") : '<div class="empty">No preemption touches data the preempted code is using.</div>');
+    }
+    if (Wc) {
+      h += "<h3>Worst-case execution time from the machine code</h3>";
+      if (Wc.error) h += `<div class="empty">${esc(Wc.error)}</div>`;
+      else {
+        const top = Wc.functions.slice(0, 30), mx = Math.max(...top.map(r => Math.max(r.us || 0, r.estimate_us || 0)), 0.001);
+        h += `<p class="small muted">${esc(Wc.elf)} · ${esc(Wc.arch)} · ${Wc.cpu_mhz} MHz · ${Wc.wait_states} flash wait state(s). Longest path through each function's control flow graph, loops multiplied by the bounds found in the source, callees added. Exact means no unknown loop bound, indirect call or recursion.</p>`;
+        h += '<div class="legend"><span><i style="background:#111"></i>machine code WCET</span><span><i style="background:#D1D5DB"></i>source estimate</span></div>';
+        h += '<div class="scroll" style="max-height:520px"><table id="wcet-tbl"><thead><tr><th>Function</th><th class="num">Cycles</th><th class="num">Time</th><th style="width:220px">vs estimate</th><th class="num">Code</th><th class="num">Loops</th><th>Bounds</th><th>Notes</th></tr></thead><tbody>' +
+          Wc.functions.map(r => `<tr><td>${r.function >= 0 ? fnLink(r.function) : esc(r.name)}</td><td class="num">${r.cycles}</td><td class="num" data-v="${r.us || 0}">${fmtUs(r.us)}</td><td data-v="${r.us || 0}"><svg width="210" height="18"><rect x="0" y="2" width="${(r.estimate_us || 0) / mx * 200}" height="6" fill="#D1D5DB"/><rect x="0" y="10" width="${Math.max((r.us || 0) / mx * 200, 1)}" height="6" fill="#111"/></svg></td><td class="num" data-v="${r.bytes}">${fmtB(r.bytes)}</td><td class="num">${r.loops}</td><td class="small">${r.bounds.map(b => b == null ? "?" : b).join(", ")}</td><td class="small">${r.exact ? '<span class="chip">exact</span>' : r.notes.map(esc).join("; ")}</td></tr>`).join("") + "</tbody></table></div>";
+      }
+    }
+    el.innerHTML = h;
+    bindLinks(el);
+    if (Wc && !Wc.error) sortable($("#wcet-tbl"));
+    if (S) {
+      const draw = () => {
+        const w = +$("#tl-win").value, from = Math.min(+$("#tl-from").value, Math.max(S.horizon_us - w, 0));
+        $("#tl-from-v").textContent = fmtUs(from);
+        $("#tl-gantt").innerHTML = S.cores.map(c => (S.cores.length > 1 ? `<div class="small" style="margin-top:8px"><b>Core ${c.core}</b></div>` : "") + gantt(S, c.core, from, from + w)).join("");
+      };
+      $("#tl-win").onchange = draw; $("#tl-from").oninput = draw; draw();
+    }
+  }
+  function rangeSection() {
+    const R = D.timeline && D.timeline.ranges;
+    if (!R) return "";
+    let h = `<h3>Value range proofs</h3><p class="small muted">Every array index is evaluated over the values its variables can take, following constants, masks, modulo, loop bounds and the arguments of every caller. A proven-safe access silences heuristic out-of-bounds alarms at that line; a proven out-of-bounds access is reported as RNG-01.</p>`;
+    h += '<div class="tiles">' + tile("Proven safe", R.safe, "accesses always in bounds") + tile("Proven out of bounds", R.unsafe, "RNG-01", R.unsafe > 0) + tile("Not decided", R.unknown, "value depends on inputs or pointers") + "</div>";
+    const order = { unsafe: 0, unknown: 1, safe: 2 };
+    h += '<div><div><b>Array accesses</b><div class="scroll" style="max-height:420px"><table><thead><tr><th>Where</th><th>Access</th><th class="num">Index range</th><th class="num">Size</th><th>Verdict</th></tr></thead><tbody>' +
+      R.accesses.slice().sort((a, b) => order[a.verdict] - order[b.verdict]).map(x => `<tr><td class="small"><span class="linkish" data-code="${esc(x.file)}" data-code-line="${x.line}">${esc(x.file)}:${x.line}</span>${x.function ? "<br>" + esc(x.function) : ""}</td><td class="mono small">${esc(x.array || "")}[${esc(x.index || "")}]</td><td class="num">${x.range ? x.range[0] + " … " + x.range[1] : "?"}</td><td class="num">${x.length ?? ""}</td><td>${x.verdict === "safe" ? '<span class="chip">safe</span>' : x.verdict === "unsafe" ? '<span class="chip red">out of bounds</span>' : '<span class="chip">unknown</span>'}</td></tr>`).join("") + "</tbody></table></div></div>";
+    h += '<div style="margin-top:14px"><b>Variable ranges</b><div class="scroll" style="max-height:380px"><table><thead><tr><th>Variable</th><th class="num">Range</th><th>From</th></tr></thead><tbody>' +
+      R.variables.map(v => `<tr><td class="mono small">${esc(v.var)}${v.function ? ` <span class="muted">in ${esc(v.function)}</span>` : ""}</td><td class="num">${v.range[0]} … ${v.range[1]}</td><td class="small" style="overflow-wrap:anywhere">${v.sources.map(esc).join("; ")}</td></tr>`).join("") + "</tbody></table></div></div></div>";
+    return h;
   }
 
   /* ---------- code view ---------- */
@@ -801,6 +897,6 @@
   window.proanalyCode = (file, line) => { if (!rendered.code) rendered.code = true; show("code"); renderCode(file, line); };
   document.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-code]"); if (t && !t.closest("#page-architecture, #page-quality, #page-impact, #page-code")) window.proanalyCode(t.dataset.code, +t.dataset.codeLine || 1); });
 
-  const RENDER = { overview: renderOverview, findings: renderFindings, memory: renderMemory, relations: renderRelations, symbols: renderSymbols, system: renderSystem, architecture: renderArchitecture, quality: renderQuality, impact: renderImpact, code: () => renderCode(), compliance: renderCompliance, recommendations: renderRecs };
+  const RENDER = { overview: renderOverview, findings: renderFindings, memory: renderMemory, relations: renderRelations, symbols: renderSymbols, system: renderSystem, architecture: renderArchitecture, quality: renderQuality, impact: renderImpact, timeline: renderTimeline, code: () => renderCode(), compliance: renderCompliance, recommendations: renderRecs };
   init();
 })();

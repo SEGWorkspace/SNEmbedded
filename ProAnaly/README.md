@@ -10,7 +10,7 @@ repository and it:
    and the shared-data matrix (including interrupt handlers).
 4. **Measures memory** per file and per function: `.data`, `.bss`, `.rodata`, each function's stack frame and the
    worst-case stack path from every entry point and ISR.
-5. On **Analyze**, runs 80 safety rules (out-of-bounds access within and across functions, copy overflow and
+5. On **Analyze**, runs 84 safety rules (out-of-bounds access within and across functions, copy overflow and
    overlap, NULL / use-after-free / double free, loop counter overflow, ISR and multicore data races, integer
    overflow, timing, AUTOSAR interface mismatches, untrusted bus data, ASIL interference, CAN and register
    mismatches, error handling, HIS metrics, a MISRA C:2012 subset…) and writes a **hardening plan** and a
@@ -27,6 +27,11 @@ MPU partitions from the linker script, change impact between two versions, HIS m
 unreachable code, struct layout and padding, CAN `.dbc` and CMSIS `.svd` checks, error-handling checks, unit test
 skeletons with boundary values, a code view with inline findings, a VS Code extension and requirements
 traceability. Try it on `samples/demo_gateway`.
+
+New in 1.3: value range analysis across functions (proves an index in or out of bounds and silences false alarms),
+worst-case execution time from the compiled `.elf`, a timeline of tasks and interrupts with response times and
+preemption hazards, an ISO 26262 safety case export, and `proanaly fix`, which applies the fix previews on a new Git
+branch, re-analyzes and commits only if the findings go away.
 
 ![Analysis page](docs/screenshots/app_analysis.png)
 
@@ -80,9 +85,26 @@ finding.
 | `--dbc net.dbc` / `--svd chip.svd` | CAN database and register file (default: every `*.dbc`, first `*.svd`) |
 | `--requirements reqs.csv` / `--trace-csv t.csv` | requirement list, and the traceability matrix as CSV |
 | `--tests DIR --test-framework unity\|gtest` | unit test skeletons with boundary values |
+| `--elf image.elf` (with Capstone installed) | also worst-case execution time per function from the machine code |
+| `--safety-case sc.html\|sc.pdf --asil-target ASIL-B --prepared-by NAME` | ISO 26262 software verification report |
 
 CI templates for GitHub Actions (SARIF upload, job summary, PR comment, cached baseline), Jenkins and GitLab are in
 `ci/`.
+
+### Auto-fix branches
+
+```bash
+python -m proanaly fix path/to/project --dry-run                     # show the diff, change nothing
+python -m proanaly fix path/to/project --rules MEM-02,MEM-07          # new local branch with a verified commit
+python -m proanaly fix path/to/project --min-severity high --pr org/repo --token-env GITHUB_TOKEN
+```
+
+`fix` writes the fix previews into the sources on a new branch (`proanaly/fixes-<time>`, or `--branch`), parses and
+analyzes the edited tree again and commits only if at least one finding went away, no new Critical/High finding
+appeared and nothing stopped compiling. Otherwise it restores the files and deletes the branch. Your current branch
+is never changed. `--push` pushes the branch, `--pr owner/repo` also opens a GitHub pull request (or a GitLab merge
+request with `--gitlab-url`) whose description lists every change and the verification result. Files with
+uncommitted changes are refused. The desktop app has the same action on the Report page (local commit only).
 
 ### Exact memory
 
@@ -103,8 +125,52 @@ each task reaches and checks:
 * **STR-06** a task's deepest stack path (plus an interrupt frame) larger than its configured stack.
 * **TIM-01..03** a statement-count cost model (statements × loop iterations, callees added, `cpu_mhz` and
   `cycles_per_statement` from the profile): interrupts over `isr_budget_us`, loops without a bound in interrupt
-  context, and blocking calls (`printf`, `malloc`, delays, flash writes) from ISRs. It ranks code; it is not a WCET
-  tool.
+  context, and blocking calls (`printf`, `malloc`, delays, flash writes) from ISRs. It ranks code; for real
+  worst-case times give the `.elf` (below).
+
+### Worst-case execution time and the schedule timeline
+
+With `--elf` and `pip install capstone`, ProAnaly disassembles every function (ARM Thumb-2, AArch64, x86-64), builds
+its control flow graph, finds the loops and takes their bounds from the matching source loops (also for static
+functions the compiler inlined). The longest path, with loops multiplied out and callees added, gives worst-case
+cycles from a Cortex-M4 cycle table plus `flash_wait_states` from the profile. A loop without a known bound,
+an indirect call or recursion is counted once and noted, so those results are lower bounds. TIM-01 then uses the
+machine-code time instead of the statement estimate. Caches, pipelines and bus contention are not modelled: add a
+margin or measure on target for the final numbers.
+
+Give periods in `proanaly_os.json` to get the timeline (entries merge with tasks found in the code):
+
+```json
+{"tasks": [{"name": "Com", "period_ms": 1, "deadline_us": 500, "wcet_us": 120}],
+ "isrs":  [{"name": "ADC_IRQHandler", "period_us": 250, "priority": 1}]}
+```
+
+Execution time comes from `wcet_us`, else the machine-code WCET, else the estimate. ProAnaly computes the worst
+response time of every task and ISR per core (fixed-priority preemptive response-time analysis), simulates the
+schedule over the hyperperiod and reports:
+
+* **TIM-04** a deadline that can be missed, **TIM-05** a core loaded over 100 %,
+* **SHR-04** a preemption in which the interrupting task or ISR writes static data the interrupted one is using.
+
+The **Timeline & WCET** report page draws the schedule per core (zoom and scroll), the preemptions (red where they
+can corrupt data), the missed deadlines, the response-time tables and the WCET table next to the estimate.
+
+### Value range analysis
+
+Every integer variable gets an interval from its assignments: constants, macros, masks (`& 31u`), modulo, casts,
+loop bounds and, for parameters, the arguments of every caller. Each array access is then proven safe, proven out
+of bounds (**RNG-01**, Critical) or left undecided. A proven-safe access suppresses heuristic MEM-02/MEM-10/SEC-01
+alarms on that line, with the proof as the reason. The ranges and verdicts are on the Metrics page.
+
+### Safety case
+
+`--safety-case sc.html` (or `.pdf`, or **Save safety case…** in the app) writes an ISO 26262 software verification
+report from the run: document control with the tool version, configuration hash and Git revision; the clauses of
+ISO 26262-6/-8 and ISO/SAE 21434 each check group supports and its result; ASIL allocation, freedom from
+interference and memory partitions; traceability; results per check group; open Critical/High findings in full;
+reviewed deviations; MISRA compliance; memory, stack, WCET and schedulability; value range proofs; change impact;
+tool confidence (TCL per ISO 26262-8 clause 11, not qualified) and a sign-off table, plus SHA-256 hashes of every
+analyzed file.
 
 ### AUTOSAR ARXML
 
@@ -236,6 +302,10 @@ Every folder that holds headers is added to the include path, and AUTOSAR `Std_T
 | HIS-01 / HIS-02 | Function outside the HIS limits / too few comments | Low / Info |
 | DUP-01 | Duplicate code | Low |
 | TRC-01..03 | ASIL function without requirement, requirement without code, requirement below its ASIL | Low / Medium / High |
+| RNG-01 | Value range analysis proves an out-of-bounds index | Critical |
+| TIM-04 | Deadline can be missed (response-time analysis) | High |
+| TIM-05 | Core overloaded (utilization over 100 %) | Critical |
+| SHR-04 | Preemption can corrupt shared data (schedule simulation) | High |
 | MSR-* | MISRA C:2012 Rules 2.7, 10.4, 11.3, 11.4, 11.5, 11.8, 13.5, 14.4, 15.5, 15.7, 16.3, 17.1, 17.7, 19.2, 21.6 and Directive 4.9 | Low / Medium |
 
 The **Compliance** page lists every MISRA C:2012 guideline ProAnaly checks with its category (Mandatory, Required,
@@ -261,7 +331,8 @@ findings with code, fix previews and AI verdicts, memory (per-file bars, estimat
 budget bars, worst-case stack path), relations (variable access graph, function graph, shared-data matrix, call
 graph with ISRs in red), symbol tables, tasks and timing (tasks, cores, stacks, run-time estimate, AUTOSAR
 components), ASIL & trace (allocation, cross-ASIL calls, partitions, untrusted data, traceability, CAN database),
-metrics (HIS radar, duplicates, struct layouts), change impact, a code view with inline findings and links from
+metrics (HIS radar, duplicates, struct layouts, value range proofs), change impact, timeline & WCET (schedule per
+core, response times, preemption hazards, machine-code WCET), a code view with inline findings and links from
 names to the relation graph, MISRA compliance and the safety measures.
 
 ![ASIL and traceability](docs/screenshots/report_asil.png)
@@ -269,6 +340,10 @@ names to the relation graph, MISRA compliance and the safety measures.
 ![Code view](docs/screenshots/report_code.png)
 
 ![Tasks and timing](docs/screenshots/report_tasks.png)
+
+![Timeline and WCET](docs/screenshots/report_timeline.png)
+
+![WCET from the machine code](docs/screenshots/report_wcet.png)
 
 ## Limits
 
@@ -298,6 +373,11 @@ proanaly/
   metrics.py       HIS metrics, duplicate code, struct layout
   trace.py         requirement tags, requirement list, traceability matrix
   impact.py        change impact against a folder or Git revision
+  ranges.py        interval value analysis and array access proofs
+  wcet.py          ELF disassembly (Capstone), control flow graph, worst-case cycles
+  schedule.py      response-time analysis and schedule simulation per core
+  safety_case.py   ISO 26262 safety case document
+  autofix.py       fix branches: apply, verify, commit, push, pull request
   testgen.py       Unity / GoogleTest skeletons with boundary values
   analysis/        rule engine, fix previews and rule packs (mem, interproc, ptr, loops, ints, shared, rtos,
                    timing, structure, arxml, misra, security, ffi, bus, errors, quality, trace)

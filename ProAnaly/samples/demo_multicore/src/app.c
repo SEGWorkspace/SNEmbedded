@@ -16,6 +16,8 @@ void vTaskStartScheduler(void);
 static uint32_t s_frameCount;           /* SHR-03: written on both cores without a lock */
 static uint32_t s_stats[4];             /* protected by a spinlock: no finding */
 volatile uint32_t g_adcRaw;
+static uint32_t s_adcSum;
+uint32_t g_lastSum;               /* SHR-04: the ADC interrupt preempts Com between read and reset */
 
 static void Filter(uint32_t *window, uint32_t n)
 {
@@ -32,6 +34,8 @@ static void ComTask(void *arg)
     (void)arg;
     for (;;) {
         s_frameCount++;
+        g_lastSum = s_adcSum;
+        s_adcSum = 0u;
         GetSpinlock(LOCK_STATS);
         s_stats[0]++;
         ReleaseSpinlock(LOCK_STATS);
@@ -65,6 +69,7 @@ void ADC_IRQHandler(void)
     }
     vTaskDelay(1u);
     g_adcRaw = acc;
+    s_adcSum += acc;
 }
 
 int main(void)

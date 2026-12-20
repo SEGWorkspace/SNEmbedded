@@ -104,10 +104,15 @@ def detect(model: ProjectModel, profile) -> dict:
         for kind, dest in (("tasks", tasks), ("isrs", isrs)):
             for t in data.get(kind, []):
                 fn = _find_entry(model, t.get("entry") or t["name"])
-                dest[t["name"]] = {"name": t["name"], "entry": fn.id if fn else None,
-                                   "priority": t.get("priority"), "core": t.get("core"),
-                                   "stack_bytes": t.get("stack_bytes"), "period_ms": t.get("period_ms"),
-                                   "source": "proanaly_os.json"}
+                old = dest.get(t["name"], {})
+                rec = {"name": t["name"], "entry": (fn.id if fn else None) or old.get("entry"),
+                       "priority": old.get("priority"), "core": old.get("core"),
+                       "stack_bytes": old.get("stack_bytes"), "source": "proanaly_os.json"}
+                for k in ("priority", "core", "stack_bytes", "period_ms", "period_us", "deadline_ms",
+                          "deadline_us", "wcet_us", "offset_us"):
+                    if t.get(k) is not None:
+                        rec[k] = t[k]
+                dest[t["name"]] = rec
         spin = list(data.get("locks", []))
         sources.append("proanaly_os.json")
 

@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install libclang pytest
+      - run: pip install libclang pytest capstone
       - run: python -m pytest -q tests
       - name: Self-check on the demo (gate must fail on its planted defects)
         run: |

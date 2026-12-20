@@ -59,3 +59,16 @@ void CanGw_MainFunction(void)
     Infotain_Log(speed);
     (void)s_lastLen;
 }
+
+/* RNG-01: the value range analysis follows both calls into CanGw_CountRoute(): 20 is out of range. */
+static void CanGw_CountRoute(uint8 r)
+{
+    s_routeCount[r]++;
+}
+
+void CanGw_Routes(void)
+{
+    CanGw_CountRoute(3u);
+    CanGw_CountRoute(GW_TABLE_LEN + 4u);
+    s_routeCount[(s_lastLen % GW_TABLE_LEN)]++;     /* proven safe: 0..15 */
+}

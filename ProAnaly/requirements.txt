@@ -1,2 +1,3 @@
 libclang>=18.1
 PySide6>=6.6
+capstone>=5.0        # WCET from the .elf (optional: only used with --elf)

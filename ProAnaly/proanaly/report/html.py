@@ -39,6 +39,7 @@ def render_html(model: ProjectModel, include_sources: bool = True) -> str:
 <section class="page" id="page-architecture"></section>
 <section class="page" id="page-quality"></section>
 <section class="page" id="page-impact"></section>
+<section class="page" id="page-timeline"></section>
 <section class="page" id="page-code"></section>
 <section class="page" id="page-recommendations"></section>
 </main>

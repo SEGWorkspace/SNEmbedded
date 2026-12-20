@@ -27,7 +27,8 @@ GROUPS = {"MEM": "Memory safety", "PTR": "Pointers and heap", "LOOP": "Loops and
           "STR": "Structure and resources", "ARX": "AUTOSAR interfaces", "MSR": "MISRA C:2012 guidelines",
           "SEC": "Cybersecurity (untrusted input)", "FFI": "ASIL and freedom from interference",
           "HIS": "HIS metrics", "DUP": "Duplicate code", "CAN": "CAN signals (DBC)", "SVD": "Peripheral registers (SVD)",
-          "ERR": "Error handling", "TRC": "Requirements traceability"}
+          "ERR": "Error handling", "TRC": "Requirements traceability",
+          "RNG": "Value range proofs"}
 
 
 def rule(rule_id: str, title: str, severity: str, refs: dict[str, str], description: str = ""):
@@ -124,6 +125,11 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
     from ..taint import ensure as ensure_taint
     ensure_metrics(model, profile)
     ensure_taint(model, profile)
+    from ..ranges import ensure as ensure_ranges
+    proofs = ensure_ranges(model)["verdicts"]
+    if "_schedule" not in model.meta:
+        from ..schedule import compute as compute_schedule
+        model.meta["_schedule"] = compute_schedule(model, profile)
     from .fixes import attach
     attach(ctx, findings)
     # files that did not parse cleanly give less certain results
@@ -137,6 +143,15 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
     for f in findings:
         uniq.setdefault(f.key + "|" + f.message, f)
     findings = sorted(uniq.values(), key=lambda f: (SEVERITY_RANK.get(f.severity, 9), f.file, f.line, f.rule))
+    # a value range proof settles "maybe" index findings at the same access
+    safe = {(x["file"], x["line"], x["array"]): x for x in proofs if x["verdict"] == "safe"}
+    for f in findings:
+        if f.rule in ("MEM-10", "SEC-01", "MEM-02") and not f.suppressed:
+            hit = next((x for (fl, ln, arr), x in safe.items() if fl == f.file and ln == f.line), None)
+            if hit is not None:
+                f.suppressed = True
+                f.suppress_reason = (f"Value range analysis proves '{hit['index']}' stays in "
+                                     f"{hit['range'][0]}..{hit['range'][1]} for a {hit['length']}-element array.")
     suppressions = suppressions or {}
     for f in findings:
         if f.key in suppressions:

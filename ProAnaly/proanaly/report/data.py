@@ -130,7 +130,21 @@ def build_payload(model: ProjectModel, include_sources: bool = True) -> dict:
     safety = _safety(model, fidx)
     quality = _quality(model, fidx)
     impact = model.meta.get("impact")
+    timeline = None
+    sch, wc, rg = model.meta.get("schedule"), model.meta.get("wcet"), model.meta.get("ranges")
+    if sch or wc or rg:
+        timeline = {"schedule": None, "wcet": None, "ranges": rg}
+        if sch:
+            timeline["schedule"] = {**{k: v for k, v in sch.items() if k != "hazards"},
+                                    "cores": [{**c, "rows": [{**r, "entry": fidx.get(r.get("entry"), -1)} for r in c["rows"]]}
+                                              for c in sch["cores"]],
+                                    "hazards": [{k: v for k, v in h.items() if k != "var_ids"} for h in sch["hazards"]]}
+        if wc and not wc.get("error"):
+            timeline["wcet"] = {**wc, "functions": [{**r, "function": fidx.get(r["function"], -1)} for r in wc["functions"]]}
+        elif wc:
+            timeline["wcet"] = {"error": wc.get("error")}
     return {
+        "timeline": timeline,
         "safety": safety, "quality": quality, "impact": impact, "impact_error": model.meta.get("impact_error", ""),
         "system": system,
         "compliance": model.meta.get("compliance"),

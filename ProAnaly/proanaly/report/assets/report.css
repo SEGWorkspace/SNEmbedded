@@ -16,7 +16,7 @@ header.top .meta { color: #C9CDD3; font-size: 12.5px; }
 header.top .spacer { flex: 1; }
 nav.tabs { display: flex; gap: 2px; background: var(--panel); border-bottom: 1px solid var(--border);
   padding: 0 24px; position: sticky; top: 50px; z-index: 9; }
-nav.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 12px 16px;
+nav.tabs button { white-space: nowrap; flex: 0 0 auto; background: none; border: 0; border-bottom: 3px solid transparent; padding: 12px 16px;
   font: inherit; color: var(--medium); cursor: pointer; }
 nav.tabs button:hover { color: var(--black); }
 nav.tabs button.active { color: var(--black); border-bottom-color: var(--red); font-weight: 600; }
@@ -129,3 +129,7 @@ pre.code .inline-f.sevl-Critical, pre.code .inline-f.sevl-High { border-left-col
 pre.code .cm { color: #6B7280; font-style: italic; }
 pre.code b { color: var(--darkred); font-weight: 600; }
 @media (max-width: 900px) { .codeview { grid-template-columns: 1fr; } }
+
+td.num { white-space: nowrap; }
+nav.tabs { overflow-x: auto; scrollbar-width: thin; }
+.chip { white-space: nowrap; }

@@ -55,6 +55,18 @@ def cmd_analyze(a: argparse.Namespace) -> int:
         sec = ex.get("sections") or {}
         print(f"Linker: .text {sec.get('text', 0)} B, .data {sec.get('data', 0)} B, .bss {sec.get('bss', 0)} B, "
               f".rodata {sec.get('rodata', 0)} B")
+    if a.elf:
+        from .wcet import compute as compute_wcet
+        try:
+            w = compute_wcet(model, a.elf, profile)
+            if w.get("error"):
+                print(f"WCET skipped: {w['error']}")
+            else:
+                top = w["functions"][:1]
+                print(f"WCET: {len(w['functions'])} functions from the machine code ({w['arch']})"
+                      + (f", longest {top[0]['name']}() {top[0]['cycles']} cycles" if top else ""))
+        except Exception as exc:
+            print(f"WCET skipped: {exc}")
     findings = analyze(model, profile, suppressions=suppress.load(root))
     from . import baseline as bl
     if a.baseline:
@@ -90,6 +102,15 @@ def cmd_analyze(a: argparse.Namespace) -> int:
     t = model.memory["totals"]
     print(f"Memory: .data {t['data']} B, .bss {t['bss']} B, .rodata {t['rodata']} B, worst stack {t['worst_stack']} B")
     print("Findings: " + ", ".join(f"{k} {v}" for k, v in s["findings"].items() if v) if findings else "Findings: none")
+    rg = model.meta.get("ranges") or {}
+    if rg.get("accesses"):
+        print(f"Value ranges: {rg['safe']} array accesses proven safe, {rg['unsafe']} proven out of bounds, "
+              f"{rg['unknown']} not decided")
+    sch = model.meta.get("schedule") or {}
+    if sch.get("cores"):
+        rows = [r for c in sch["cores"] for r in c["rows"]]
+        print("Schedule: " + ", ".join(f"core {c['core']} {c['utilization'] * 100:.0f}%" for c in sch["cores"])
+              + f", {sum(1 for r in rows if not r['ok'])} deadline miss(es), {len(sch.get('hazards', []))} preemption hazard(s)")
     if a.verbose:
         for f in findings:
             if not f.suppressed:
@@ -135,6 +156,12 @@ def cmd_analyze(a: argparse.Namespace) -> int:
             print(f"PDF report: {save_pdf(model, a.pdf)}")
         except Exception as exc:          # Qt WebEngine missing or no GPU/display support
             print(f"PDF export failed: {exc}")
+    if a.safety_case:
+        from . import safety_case
+        try:
+            print(f"Safety case: {safety_case.save(model, a.safety_case, asil_target=a.asil_target or '', prepared_by=a.prepared_by or '')}")
+        except Exception as exc:
+            print(f"Safety case export failed: {exc}")
     if a.save_baseline:
         print(f"Baseline saved: {bl.save(model, a.save_baseline, label=a.label or '')}")
     if a.fail_on_new and a.baseline:
@@ -149,6 +176,44 @@ def cmd_analyze(a: argparse.Namespace) -> int:
         if bad:
             print(f"FAILED: {len(bad)} finding(s) at {a.fail_on} or worse.")
             return 2
+    return 0
+
+
+def cmd_fix(a: argparse.Namespace) -> int:
+    from . import autofix, suppress
+    from .analysis.engine import analyze
+    from .project import load_project
+
+    profile = Profile.load(a.profile)
+    if a.define:
+        profile.defines += a.define
+    if a.include:
+        profile.include_paths += [str(Path(p).resolve()) for p in a.include]
+    model = load_project(a.path, profile, progress=_progress, workers=a.jobs)
+    analyze(model, profile, suppressions=suppress.load(a.path))
+    rules = [r.strip() for r in a.rules.split(",") if r.strip()] if a.rules else None
+    try:
+        res = autofix.run(model, profile, rules=rules, min_severity=a.min_severity, branch=a.branch,
+                          dry_run=a.dry_run, push=a.push, remote=a.remote, pr_repo=a.pr, base=a.base,
+                          token=autofix.token_from_env(a.token_env), gitlab_url=a.gitlab_url)
+    except autofix.FixError as exc:
+        print(f"No fixes applied: {exc}")
+        return 1
+    if not res.get("applied"):
+        print(res.get("message", "Nothing to fix."))
+        return 0
+    if res.get("dry_run"):
+        sys.stdout.write(res["diff"])
+        print(f"\n{res['applied']} fix(es) in {len(res['files'])} file(s); nothing was changed (dry run).")
+        return 0
+    v = res["verify"]
+    print(f"Branch {res['branch']} commit {res['commit'][:10]}: {res['fixes']} fix(es) in {len(res['files'])} file(s)")
+    print(f"Verified: {v['fixed']} findings gone, {v['new_total']} new findings ({v['new_high']} Critical/High), "
+          f"{len(set(map(tuple, v['still'])))} still reported")
+    if res.get("pr"):
+        print(f"Pull request: {res['pr']}")
+    elif not res.get("pushed"):
+        print(f"Local only. Review with 'git diff {res['start']}..{res['branch']}', then push it yourself.")
     return 0
 
 
@@ -210,9 +275,30 @@ def main(argv: list[str] | None = None) -> int:
                     help="change impact against a Git revision (HEAD~1, main) or a folder with the old version")
     an.add_argument("--tests", metavar="DIR", help="write unit test skeletons with boundary values into DIR")
     an.add_argument("--test-framework", choices=["unity", "gtest"], default="unity", help="framework for --tests")
+    an.add_argument("--safety-case", metavar="PATH",
+                    help="ISO 26262 software verification report (.html, or .pdf with Qt WebEngine)")
+    an.add_argument("--asil-target", help="ASIL claimed for the release in the safety case, e.g. ASIL-B")
+    an.add_argument("--prepared-by", help="name printed in the safety case document control")
     an.add_argument("-j", "--jobs", type=int, help="parallel parser processes")
     an.add_argument("-v", "--verbose", action="store_true", help="print every finding")
     an.set_defaults(func=cmd_analyze)
+    fx = sub.add_parser("fix", help="apply fix previews on a new Git branch, verify, commit (and open a PR)")
+    fx.add_argument("path", nargs="?", default=".", help="project folder inside a Git work tree")
+    fx.add_argument("-p", "--profile", default="cortex-m", help="profile id or JSON file")
+    fx.add_argument("-D", "--define", action="append", help="extra preprocessor define")
+    fx.add_argument("-I", "--include", action="append", help="extra include folder")
+    fx.add_argument("--rules", help="only these checks, comma separated (prefix with * allowed: MEM-*,SHR-01)")
+    fx.add_argument("--min-severity", choices=[s.lower() for s in SEVERITIES], help="only findings at this level or worse")
+    fx.add_argument("--branch", help="branch name (default proanaly/fixes-<time>)")
+    fx.add_argument("--dry-run", action="store_true", help="print the diff, change nothing")
+    fx.add_argument("--push", action="store_true", help="push the branch")
+    fx.add_argument("--remote", default="origin", help="remote to push to")
+    fx.add_argument("--pr", metavar="OWNER/REPO", help="open a pull request (GitHub) or merge request (--gitlab-url)")
+    fx.add_argument("--base", help="target branch of the pull request (default: the current branch)")
+    fx.add_argument("--token-env", default="GITHUB_TOKEN", help="environment variable holding the API token")
+    fx.add_argument("--gitlab-url", help="GitLab base URL, e.g. https://gitlab.example.com")
+    fx.add_argument("-j", "--jobs", type=int, help="parallel parser processes")
+    fx.set_defaults(func=cmd_fix)
     pr = sub.add_parser("profiles", help="list target profiles")
     pr.set_defaults(func=cmd_profiles)
     gu = sub.add_parser("gui", help="start the desktop app")

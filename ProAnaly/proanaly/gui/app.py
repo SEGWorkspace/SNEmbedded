@@ -29,7 +29,8 @@ except Exception:          # pragma: no cover - depends on the Qt install
 
 WEB_PAGES = [("overview", "Overview"), ("findings", "Analysis"), ("memory", "Memory"), ("relations", "Relations"),
              ("symbols", "Symbols"), ("system", "Tasks && timing"), ("architecture", "ASIL && trace"),
-             ("quality", "Metrics"), ("impact", "Change impact"), ("code", "Code"), ("compliance", "Compliance"),
+             ("quality", "Metrics"), ("impact", "Change impact"), ("timeline", "Timeline && WCET"), ("code", "Code"),
+             ("compliance", "Compliance"),
              ("recommendations", "Safety measures")]
 
 
@@ -84,6 +85,12 @@ def _load(root: str, profile: Profile, su: str, elf: str = "", map_file: str = "
     if elf or map_file:
         from ..binfile import apply_build_output
         apply_build_output(model, elf or None, map_file or None)
+    if elf:
+        from ..wcet import compute as compute_wcet
+        try:
+            compute_wcet(model, elf, profile)
+        except Exception as exc:          # unsupported image: keep the rest of the load
+            model.meta["wcet"] = {"error": str(exc), "functions": []}
     return model
 
 
@@ -435,7 +442,10 @@ class ExportPage(QWidget):
                  ("unit tests", "Unity or GoogleTest skeletons with boundary values for every function",
                   self.save_tests),
                  ("traceability matrix", "Requirement, ASIL, functions and open findings as CSV",
-                  self.save_trace)]
+                  self.save_trace),
+                 ("safety case", "ISO 26262 software verification report: evidence per clause, open findings, "
+                                 "deviations, resources, tool confidence, sign-off (HTML or PDF)",
+                  self.save_safety_case)]
         grid = QGridLayout()
         for r, (name, desc, fn) in enumerate(items):
             b = QPushButton(f"Save {name}…")
@@ -444,6 +454,13 @@ class ExportPage(QWidget):
             grid.addWidget(b, r, 0)
             grid.addWidget(label(desc, "muted"), r, 1)
         lay.addLayout(grid)
+        fx = QPushButton("Apply fixes on a new branch…")
+        fx.clicked.connect(self.apply_fixes)
+        r = len(items)
+        grid.addWidget(fx, r, 0)
+        grid.addWidget(label("Writes the fix previews into the sources on a new local Git branch, analyzes again and "
+                             "commits only if the findings went away without new ones. Your branch is not touched.",
+                             "muted", True), r, 1)
         ob = QPushButton("Open report in browser")
         ob.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(win.report_path)))
         lay.addWidget(ob, 0, Qt.AlignLeft)
@@ -533,6 +550,53 @@ class ExportPage(QWidget):
         if p:
             Path(p).write_text(csv_text(self.win.model), encoding="utf-8")
             self.win.statusBar().showMessage(f"Saved {p}", 6000)
+
+    def save_safety_case(self):
+        from .. import safety_case
+        p = self._ask("Save safety case", "proanaly_safety_case.html", "HTML (*.html);;PDF (*.pdf)")
+        if not p:
+            return
+        asil, ok = QInputDialog.getItem(self, "Safety case", "ASIL claimed for this release",
+                                        ["", "QM", "ASIL-A", "ASIL-B", "ASIL-C", "ASIL-D"], 0, False)
+        if not ok:
+            return
+        try:
+            safety_case.save(self.win.model, p, asil_target=asil)
+            self.win.statusBar().showMessage(f"Saved {p}", 6000)
+        except Exception as exc:
+            QMessageBox.warning(self, "ProAnaly", f"Safety case export failed: {exc}")
+
+    def apply_fixes(self):
+        from .. import autofix
+        m = self.win.model
+        if not m:
+            return
+        chosen = autofix.select(m)
+        if not chosen:
+            QMessageBox.information(self, "ProAnaly", "No finding has a fix preview.")
+            return
+        n = len({(f.rule, f.file, f.line) for f in chosen})
+        if QMessageBox.question(self, "Apply fixes",
+                                f"Write {n} fix(es) into the sources on a new Git branch, analyze again and commit "
+                                "there if they hold? Nothing is pushed.") != QMessageBox.Yes:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            res = autofix.run(m, self.win.profile or Profile())
+        except autofix.FixError as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "ProAnaly", f"No fixes applied: {exc}")
+            return
+        except Exception as exc:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "ProAnaly", f"Fixing failed: {exc}")
+            return
+        QApplication.restoreOverrideCursor()
+        v = res["verify"]
+        QMessageBox.information(self, "ProAnaly",
+                                f"Branch {res['branch']} (commit {res['commit'][:10]}): {res['fixes']} fix(es) in "
+                                f"{len(res['files'])} file(s).\n{v['fixed']} findings gone, {v['new_total']} new.\n"
+                                f"You are still on {res['start']}. Review with git diff {res['start']}..{res['branch']}.")
 
     def save_csv(self):
         from ..report.export import save_csv

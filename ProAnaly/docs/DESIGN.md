@@ -94,3 +94,28 @@ PySide6 with a Qt WebEngine view for the charts and graphs, which are the HTML r
   pointer arguments from zeroed objects of the pointee type.
 * **SARIF fixes**: each fix preview becomes a `fixes[].artifactChanges[].replacements[]` entry replacing a whole
   line; the VS Code extension turns them into quick fixes.
+
+## Version 1.3 additions
+
+* **`assign` event**: every assignment, initialisation and `++`/`--`/compound assignment to a directly named
+  variable is recorded with its operator, the clang-evaluated constant (if any) and the right-hand text. Value
+  ranges are built from these, so constant writes that the `flow` event skips are seen too.
+* **Value ranges** (`ranges.py`): a recursive-descent evaluator over the expression text gives intervals (`%` and
+  `&` with a constant, casts wrap to the type, comparisons give 0..1, calls and members are unknown). Candidates
+  are integer variables that are not address-taken, volatile, arrays or pointers and have no untracked writes.
+  Parameters take the union of all call-site arguments, file-scope statics start at 0. The fixpoint widens a
+  variable after 5 rounds (it becomes unknown). A verdict is safe if the whole interval fits, unsafe if the
+  interval is exact (not from type limits) and exceeds the length and the index is not range-checked.
+* **WCET** (`wcet.py`): an own ELF reader gives function symbols; Capstone disassembles each one. Basic blocks
+  come from branch targets; back edges define loops; the longest path through the acyclic graph uses block costs
+  plus loop weights `(n - 1) × body` innermost first. Loops are matched to source loops in address order, with the
+  loops of inlined static callees spliced in at their call sites. Callee WCET is added at each call.
+* **Schedule** (`schedule.py`): ISRs get priority + 10000 so they always preempt tasks. Response time
+  `R = C + Σ ceil(R / Tj) · Cj` over higher-priority entities on the same core, iterated to a fixed point (∞ past
+  100 × the deadline; equal priorities count as interfering). The simulation is event-driven between releases, at most 4000 segments, horizon =
+  min(hyperperiod, 100 ms, 20 × max period). A preemption is a hazard if the preempter writes a static variable the
+  preempted entity reads or writes anywhere in the code it reaches.
+* **Safety case** (`safety_case.py`): one self-contained HTML; PDF via the same Qt WebEngine printer as the report
+  (`html_to_pdf`). Chromium's sandbox is disabled only when running as root (CI containers).
+* **Auto-fix** (`autofix.py`): `patches.patched_files` applies the previews bottom-up, one per line. Verification
+  re-parses the edited tree, compares finding fingerprints and parse errors, and the branch is deleted on failure.

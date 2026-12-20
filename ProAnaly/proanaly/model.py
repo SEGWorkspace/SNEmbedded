@@ -109,6 +109,7 @@ class Function:
     code_size: Optional[int] = None   # bytes of machine code, from the .elf / .map when given
     cost: Optional[float] = None      # estimated worst-case statements executed (timing hints)
     cost_unknown: bool = False
+    wcet_cycles: Optional[int] = None  # from the machine code (wcet.py), when an .elf is given
 
 
 @dataclass
