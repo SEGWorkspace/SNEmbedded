@@ -1,0 +1,17 @@
+{
+  "name": "Infineon AURIX TriCore (32-bit)",
+  "triple": "armv7-none-eabi",
+  "word_size": 4,
+  "stack_frame_overhead": 0,
+  "isr_stack_overhead": 64,
+  "ram_budget": 245760,
+  "flash_budget": 4194304,
+  "stack_budget": 8192,
+  "defines": ["__TRICORE__", "__interrupt(x)=", "__far=", "__near="],
+  "include_paths": [],
+  "isr_patterns": ["*_Isr", "*_ISR", "ISR_*", "IfxCpu_*Isr*", "*_IRQHandler"],
+  "entry_points": ["main", "core0_main", "core1_main", "core2_main"],
+  "critical_enter": ["__disable", "IfxCpu_disableInterrupts", "SuspendAllInterrupts", "DisableAllInterrupts", "SchM_Enter_*"],
+  "complexity_threshold": 15,
+  "note": "Clang has no TriCore target; a 32-bit little-endian ARM layout is used, which matches TriCore type sizes. CSA-based call frames mean stack_frame_overhead is 0."
+}

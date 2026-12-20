@@ -1,0 +1,64 @@
+"""Target profiles and analysis settings."""
+from __future__ import annotations
+
+import fnmatch
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+PROFILE_DIR = Path(__file__).resolve().parent.parent / "profiles"
+
+
+@dataclass
+class Profile:
+    name: str = "ARM Cortex-M (32-bit)"
+    triple: str = "thumbv7em-none-eabi"
+    word_size: int = 4
+    stack_frame_overhead: int = 8      # saved registers + return address per call
+    isr_stack_overhead: int = 32       # exception frame pushed by hardware
+    ram_budget: int = 0                # bytes, 0 = not checked
+    flash_budget: int = 0
+    stack_budget: int = 4096
+    defines: list[str] = field(default_factory=list)
+    include_paths: list[str] = field(default_factory=list)
+    isr_patterns: list[str] = field(default_factory=lambda: ["*_IRQHandler", "*_Handler", "*_Isr", "*_ISR", "ISR_*"])
+    entry_points: list[str] = field(default_factory=lambda: ["main"])
+    critical_enter: list[str] = field(default_factory=lambda: ["__disable_irq", "SuspendAllInterrupts",
+                                                               "DisableAllInterrupts", "SchM_Enter_*"])
+    complexity_threshold: int = 15
+    disabled_rules: list[str] = field(default_factory=list)
+    extra_args: list[str] = field(default_factory=list)
+    note: str = ""
+
+    # ---- helpers -------------------------------------------------------------------------------------
+    def is_isr(self, func_name: str) -> bool:
+        return any(fnmatch.fnmatchcase(func_name, p) for p in self.isr_patterns)
+
+    def is_critical_enter(self, func_name: str) -> bool:
+        return any(fnmatch.fnmatchcase(func_name, p) for p in self.critical_enter)
+
+    def rule_enabled(self, rule_id: str) -> bool:
+        return rule_id not in self.disabled_rules
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    def save(self, path: str | Path) -> None:
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Profile":
+        known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        return cls(**known)
+
+    @classmethod
+    def load(cls, path_or_name: str | Path) -> "Profile":
+        p = Path(path_or_name)
+        if not p.exists():
+            p = PROFILE_DIR / f"{path_or_name}.json"
+        return cls.from_dict(json.loads(p.read_text(encoding="utf-8")))
+
+
+def builtin_profiles() -> dict[str, Path]:
+    """Map of profile id -> json path for the profiles shipped with ProAnaly."""
+    return {p.stem: p for p in sorted(PROFILE_DIR.glob("*.json"))}

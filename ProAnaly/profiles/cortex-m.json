@@ -1,0 +1,16 @@
+{
+  "name": "ARM Cortex-M (32-bit)",
+  "triple": "thumbv7em-none-eabi",
+  "word_size": 4,
+  "stack_frame_overhead": 8,
+  "isr_stack_overhead": 32,
+  "ram_budget": 131072,
+  "flash_budget": 1048576,
+  "stack_budget": 4096,
+  "defines": [],
+  "include_paths": [],
+  "isr_patterns": ["*_IRQHandler", "*_Handler", "*_Isr", "*_ISR", "ISR_*", "Isr_*"],
+  "entry_points": ["main"],
+  "critical_enter": ["__disable_irq", "SuspendAllInterrupts", "DisableAllInterrupts", "SuspendOSInterrupts", "SchM_Enter_*", "EnterCritical*", "taskENTER_CRITICAL*", "portENTER_CRITICAL*"],
+  "complexity_threshold": 15
+}

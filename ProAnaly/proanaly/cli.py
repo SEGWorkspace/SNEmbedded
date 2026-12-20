@@ -1,0 +1,134 @@
+"""Command line: `proanaly analyze <path>` for CI, `proanaly gui` for the desktop app."""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+from pathlib import Path
+
+from . import __version__
+from .config import Profile, builtin_profiles
+from .model import SEVERITIES, SEVERITY_RANK
+
+
+def _progress(done: int, total: int, what: str) -> None:
+    if sys.stderr.isatty():
+        sys.stderr.write(f"\r  parsing {done}/{total} {what[:60]:<60}")
+        if done == total:
+            sys.stderr.write("\n")
+
+
+def cmd_analyze(a: argparse.Namespace) -> int:
+    from . import suppress
+    from .analysis.engine import analyze
+    from .loader import clone_repo
+    from .memory import compute_memory, read_stack_usage
+    from .project import load_project
+    from .report.export import save_csv, save_sarif
+    from .report.html import save_html
+
+    root = a.path
+    if a.git:
+        token = os.environ.get(a.token_env) if a.token_env else None
+        print(f"Cloning {a.git} ...")
+        root = str(clone_repo(a.git, token=token, branch=a.branch))
+    profile = Profile.load(a.profile)
+    if a.define:
+        profile.defines += a.define
+    if a.include:
+        profile.include_paths += [str(Path(p).resolve()) for p in a.include]
+    if a.stack_budget is not None:
+        profile.stack_budget = a.stack_budget
+    t0 = time.time()
+    model = load_project(root, profile, progress=_progress, workers=a.jobs)
+    if a.su:
+        compute_memory(model, profile, read_stack_usage(a.su))
+    findings = analyze(model, profile, suppressions=suppress.load(root))
+    s = model.summary()
+    print(f"ProAnaly {__version__}: {s['files']} files, {s['functions']} functions, {s['variables']} variables, "
+          f"{s['macros']} macros in {time.time() - t0:.1f}s")
+    t = model.memory["totals"]
+    print(f"Memory: .data {t['data']} B, .bss {t['bss']} B, .rodata {t['rodata']} B, worst stack {t['worst_stack']} B")
+    print("Findings: " + ", ".join(f"{k} {v}" for k, v in s["findings"].items() if v) if findings else "Findings: none")
+    if a.verbose:
+        for f in findings:
+            if not f.suppressed:
+                print(f"  {f.severity:<8} {f.rule:<8} {f.file}:{f.line}  {f.message}")
+    out = Path(a.out) if a.out else None
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+    html = a.html or (str(out / "proanaly_report.html") if out else None)
+    if html:
+        print(f"HTML report: {save_html(model, html)}")
+    if a.sarif or out:
+        print(f"SARIF: {save_sarif(model, a.sarif or out / 'proanaly.sarif')}")
+    if a.json or out:
+        p = Path(a.json or out / "proanaly_model.json")
+        model.save_json(p)
+        print(f"JSON model: {p}")
+    if a.db or out:
+        p = Path(a.db or out / "proanaly_model.sqlite")
+        model.save_sqlite(p)
+        print(f"SQLite model: {p}")
+    if a.csv or out:
+        files = save_csv(model, a.csv or out / "csv")
+        print(f"CSV: {files[0].parent}")
+    if a.fail_on:
+        limit = SEVERITY_RANK[a.fail_on.capitalize()]
+        bad = [f for f in findings if not f.suppressed and SEVERITY_RANK[f.severity] <= limit]
+        if bad:
+            print(f"FAILED: {len(bad)} finding(s) at {a.fail_on} or worse.")
+            return 2
+    return 0
+
+
+def cmd_profiles(_a) -> int:
+    for pid, path in builtin_profiles().items():
+        p = Profile.load(path)
+        print(f"{pid:<10} {p.name}  (target {p.triple}, stack budget {p.stack_budget} B)")
+    return 0
+
+
+def cmd_gui(a) -> int:
+    from .gui.app import run
+    return run(a.path if getattr(a, "path", None) else None)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="proanaly", description="Static analysis of embedded/automotive C projects.")
+    ap.add_argument("--version", action="version", version=f"ProAnaly {__version__}")
+    sub = ap.add_subparsers(dest="cmd")
+    an = sub.add_parser("analyze", help="parse and analyze a project, write reports")
+    an.add_argument("path", nargs="?", default=".", help="project folder")
+    an.add_argument("--git", help="clone this Git URL instead of using a folder")
+    an.add_argument("--branch", help="branch to clone")
+    an.add_argument("--token-env", help="environment variable that holds a Git access token")
+    an.add_argument("-p", "--profile", default="cortex-m", help="profile id or JSON file (see 'proanaly profiles')")
+    an.add_argument("-D", "--define", action="append", help="extra preprocessor define")
+    an.add_argument("-I", "--include", action="append", help="extra include folder")
+    an.add_argument("--stack-budget", type=int, help="stack budget in bytes")
+    an.add_argument("--su", help="folder with GCC -fstack-usage .su files (exact frame sizes)")
+    an.add_argument("-o", "--out", help="write every report into this folder")
+    an.add_argument("--html", help="HTML report path")
+    an.add_argument("--sarif", help="SARIF 2.1.0 path")
+    an.add_argument("--json", help="JSON model path")
+    an.add_argument("--db", help="SQLite model path")
+    an.add_argument("--csv", help="folder for CSV tables")
+    an.add_argument("--fail-on", choices=[s.lower() for s in SEVERITIES], help="exit 2 if findings at this level")
+    an.add_argument("-j", "--jobs", type=int, help="parallel parser processes")
+    an.add_argument("-v", "--verbose", action="store_true", help="print every finding")
+    an.set_defaults(func=cmd_analyze)
+    pr = sub.add_parser("profiles", help="list target profiles")
+    pr.set_defaults(func=cmd_profiles)
+    gu = sub.add_parser("gui", help="start the desktop app")
+    gu.add_argument("path", nargs="?", help="project folder to open")
+    gu.set_defaults(func=cmd_gui)
+    a = ap.parse_args(argv)
+    if not a.cmd:
+        return cmd_gui(a)
+    return a.func(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

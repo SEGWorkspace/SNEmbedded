@@ -1,0 +1,16 @@
+{
+  "name": "Host x86_64 (64-bit)",
+  "triple": "x86_64-unknown-linux-gnu",
+  "word_size": 8,
+  "stack_frame_overhead": 16,
+  "isr_stack_overhead": 0,
+  "ram_budget": 0,
+  "flash_budget": 0,
+  "stack_budget": 65536,
+  "defines": [],
+  "include_paths": [],
+  "isr_patterns": [],
+  "entry_points": ["main"],
+  "critical_enter": ["pthread_mutex_lock", "mtx_lock"],
+  "complexity_threshold": 15
+}
