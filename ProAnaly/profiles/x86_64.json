@@ -10,7 +10,15 @@
   "defines": [],
   "include_paths": [],
   "isr_patterns": [],
-  "entry_points": ["main"],
-  "critical_enter": ["pthread_mutex_lock", "mtx_lock"],
-  "complexity_threshold": 15
+  "entry_points": [
+    "main"
+  ],
+  "critical_enter": [
+    "pthread_mutex_lock",
+    "mtx_lock"
+  ],
+  "complexity_threshold": 15,
+  "cpu_mhz": 2000,
+  "cycles_per_statement": 1,
+  "isr_budget_us": 0
 }

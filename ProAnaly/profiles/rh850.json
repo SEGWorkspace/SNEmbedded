@@ -7,11 +7,32 @@
   "ram_budget": 131072,
   "flash_budget": 2097152,
   "stack_budget": 4096,
-  "defines": ["__RH850__", "__interrupt=", "__far=", "__near="],
+  "defines": [
+    "__RH850__",
+    "__interrupt=",
+    "__far=",
+    "__near="
+  ],
   "include_paths": [],
-  "isr_patterns": ["*_Isr", "*_ISR", "INT*_Handler", "ISR_*"],
-  "entry_points": ["main"],
-  "critical_enter": ["__DI", "DI", "SuspendAllInterrupts", "DisableAllInterrupts", "SchM_Enter_*"],
+  "isr_patterns": [
+    "*_Isr",
+    "*_ISR",
+    "INT*_Handler",
+    "ISR_*"
+  ],
+  "entry_points": [
+    "main"
+  ],
+  "critical_enter": [
+    "__DI",
+    "DI",
+    "SuspendAllInterrupts",
+    "DisableAllInterrupts",
+    "SchM_Enter_*"
+  ],
   "complexity_threshold": 15,
-  "note": "Clang has no RH850 target; a 32-bit little-endian layout is used, which matches RH850 type sizes."
+  "note": "Clang has no RH850 target; a 32-bit little-endian layout is used, which matches RH850 type sizes.",
+  "cpu_mhz": 240,
+  "cycles_per_statement": 2,
+  "isr_budget_us": 20
 }

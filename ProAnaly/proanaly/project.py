@@ -51,11 +51,21 @@ def load_project(root: str | Path, profile: Optional[Profile] = None, progress: 
     merge(model, results)
     finalize(model, profile)
     compute_memory(model, profile)
+    post_load(model, profile)
     return model
+
+
+def post_load(model: ProjectModel, profile: Profile) -> None:
+    """Stages that depend on memory figures: RTOS tasks, AUTOSAR interfaces, timing estimate."""
+    from . import arxml, rtos, timing
+    rtos.detect(model, profile)
+    arxml.load(model)
+    timing.compute_timing(model, profile)
 
 
 def merge(model: ProjectModel, results: list[TUResult]) -> None:
     walked: set[str] = set()
+    seen_file_events: set = set()
     for res in results:
         if res.fatal:
             fi = model.files.get(res.file)
@@ -112,7 +122,15 @@ def merge(model: ProjectModel, results: list[TUResult]) -> None:
         for lid, lp in res.loops.items():
             if lp.function not in skip:
                 model.loops[lid] = lp
-        model.events += [e for e in res.events if e.function not in skip]
+        for e in res.events:
+            if e.function in skip:
+                continue
+            if e.function is None:          # file-scope facts from headers are seen by every TU
+                k = (e.kind, e.file, e.line, e.col)
+                if k in seen_file_events:
+                    continue
+                seen_file_events.add(k)
+            model.events.append(e)
     # file-scope accesses from headers seen by several TUs are duplicated: de-duplicate
     seen = set()
     uniq = []

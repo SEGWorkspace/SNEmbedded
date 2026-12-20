@@ -34,6 +34,8 @@ def render_html(model: ProjectModel, include_sources: bool = True) -> str:
 <section class="page" id="page-memory"></section>
 <section class="page" id="page-relations"></section>
 <section class="page" id="page-symbols"></section>
+<section class="page" id="page-system"></section>
+<section class="page" id="page-compliance"></section>
 <section class="page" id="page-recommendations"></section>
 </main>
 <script type="application/json" id="proanaly-data">{data}</script>

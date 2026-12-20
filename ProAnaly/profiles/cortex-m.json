@@ -9,8 +9,29 @@
   "stack_budget": 4096,
   "defines": [],
   "include_paths": [],
-  "isr_patterns": ["*_IRQHandler", "*_Handler", "*_Isr", "*_ISR", "ISR_*", "Isr_*"],
-  "entry_points": ["main"],
-  "critical_enter": ["__disable_irq", "SuspendAllInterrupts", "DisableAllInterrupts", "SuspendOSInterrupts", "SchM_Enter_*", "EnterCritical*", "taskENTER_CRITICAL*", "portENTER_CRITICAL*"],
-  "complexity_threshold": 15
+  "isr_patterns": [
+    "*_IRQHandler",
+    "*_Handler",
+    "*_Isr",
+    "*_ISR",
+    "ISR_*",
+    "Isr_*"
+  ],
+  "entry_points": [
+    "main"
+  ],
+  "critical_enter": [
+    "__disable_irq",
+    "SuspendAllInterrupts",
+    "DisableAllInterrupts",
+    "SuspendOSInterrupts",
+    "SchM_Enter_*",
+    "EnterCritical*",
+    "taskENTER_CRITICAL*",
+    "portENTER_CRITICAL*"
+  ],
+  "complexity_threshold": 15,
+  "cpu_mhz": 160,
+  "cycles_per_statement": 3,
+  "isr_budget_us": 50
 }

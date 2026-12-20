@@ -45,6 +45,7 @@ def build_payload(model: ProjectModel, include_sources: bool = True) -> dict:
             "callers": sorted(fidx[x] for x in callers.get(f.id, ()) if x in fidx),
             "callees": sorted(fidx[x] for x in callees.get(f.id, ()) if x in fidx),
             "params": len(f.params), "locals": len(f.locals),
+            "cost": f.cost, "cost_unknown": f.cost_unknown, "code": f.code_size, "lock": f.has_lock,
         })
 
     variables = []
@@ -94,8 +95,38 @@ def build_payload(model: ProjectModel, include_sources: bool = True) -> dict:
     mem["unknowns"] = [{"function": fidx.get(u["function"], -1), "reasons": u["reasons"]}
                        for u in mem.get("unknowns", [])]
 
+    def remap_tasks(lst):
+        out = []
+        for t in lst:
+            t = dict(t)
+            t["entry"] = fidx.get(t.get("entry"), -1)
+            t["reach"] = len(t.get("reach", []))
+            out.append(t)
+        return out
+
+    os_info = model.meta.get("os") or {}
+    system = {
+        "os": {**os_info, "tasks": remap_tasks(os_info.get("tasks", [])), "isrs": remap_tasks(os_info.get("isrs", []))}
+        if os_info else None,
+        "timing": None, "arxml": model.meta.get("arxml"),
+    }
+    t = model.meta.get("timing")
+    if t:
+        system["timing"] = {**t, "functions": [{**r, "function": fidx.get(r["function"], -1)}
+                                               for r in t["functions"][:200]]}
+    if system["arxml"]:
+        ax = dict(system["arxml"])
+        ax["swcs"] = [{**sw, "runnables": [{**rn, "function": fidx.get(rn.get("function"), -1)}
+                                           for rn in sw["runnables"]]} for sw in ax["swcs"]]
+        system["arxml"] = ax
+
     prof = model.profile
     return {
+        "system": system,
+        "compliance": model.meta.get("compliance"),
+        "baseline": model.meta.get("baseline"),
+        "history": model.meta.get("history"),
+        "ai_review": model.meta.get("ai_review"),
         "meta": {"root": model.root, "name": Path(model.root).name, "profile": prof.get("name", ""),
                  "triple": prof.get("triple", ""), "date": _dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
                  "version": __version__, "analyzed": model.analyzed,

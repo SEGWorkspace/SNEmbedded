@@ -94,6 +94,17 @@ svg text { font-family: inherit; }
 .kv div:nth-child(odd) { color: var(--grey); }
 .linkish { color: var(--black); text-decoration: underline; text-decoration-color: var(--low); cursor: pointer; }
 .linkish:hover { color: var(--red); }
+pre.code.diff div.del { background: #FDE8EC; color: #8B0A1F; }
+pre.code.diff div.add { background: #F3F4F6; color: #111; font-weight: 600; }
+pre.code.diff div.dh { color: #6B7280; font-size: 11px; }
+.aibox { margin-top: 8px; padding: 8px 10px; border-left: 3px solid #111; background: #F3F4F6; border-radius: 4px; }
+details summary { cursor: pointer; margin-top: 8px; }
+body.printing header.top, body.printing nav.tabs { position: static; }
+body.printing nav.tabs, body.printing .toolbar { display: none; }
+body.printing section.page { display: block !important; page-break-before: always; }
+body.printing section.page:first-of-type { page-break-before: auto; }
+body.printing .finding .body { display: block; }
+body.printing .scroll { max-height: none !important; overflow: visible !important; }
 @media print {
   header.top, nav.tabs { position: static; }
   section.page { display: block !important; page-break-before: always; }

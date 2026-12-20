@@ -57,6 +57,7 @@ class Variable:
     function: Optional[str] = None     # owning function id for locals, params, local statics
     in_header: bool = False            # declared in a header (exported)
     section: str = ""                  # .data .bss .rodata stack register peripheral extern
+    measured_size: Optional[int] = None  # from the linked .elf, when given
 
     @property
     def is_static_storage(self) -> bool:
@@ -89,6 +90,7 @@ class Function:
     is_isr: bool = False
     is_entry: bool = False
     has_critical_section: bool = False
+    has_lock: bool = False             # takes a spinlock / mutex / OS resource
     has_vla: bool = False
     has_alloca: bool = False
     calls_function_pointer: bool = False
@@ -98,6 +100,11 @@ class Function:
     worst_path: list[str] = field(default_factory=list)
     recursive: bool = False
     in_header: bool = False
+    returns: int = 0
+    flat_statements: int = 0          # statements outside any loop
+    code_size: Optional[int] = None   # bytes of machine code, from the .elf / .map when given
+    cost: Optional[float] = None      # estimated worst-case statements executed (timing hints)
+    cost_unknown: bool = False
 
 
 @dataclass
@@ -150,6 +157,7 @@ class Loop:
     cond_changes: bool = False       # the loop test itself writes a variable or calls a function
     counter_written_in_body: list[int] = field(default_factory=list)   # lines
     cond_text: str = ""
+    body_statements: int = 0         # statements directly in this loop (not in nested loops)
 
     def counter_range(self) -> Optional[tuple[int, int]]:
         """Values the counter takes inside the body, when they can be worked out."""
@@ -204,10 +212,21 @@ class Finding:
     snippet: str = ""
     suppressed: bool = False
     suppress_reason: str = ""
+    patch: dict = field(default_factory=dict)      # {"line", "old", "new"}: a suggested one-line fix
+    status: str = ""                              # "new" / "existing" when compared with a baseline
+    ai: dict = field(default_factory=dict)         # optional AI review: verdict, explanation, fix
 
     @property
     def key(self) -> str:
         return f"{self.rule}|{self.file}|{self.line}|{self.symbol}"
+
+    @property
+    def fingerprint(self) -> str:
+        """Stable identity across edits that move lines: rule, place and the normalised source line."""
+        import hashlib
+        norm = " ".join(self.snippet.split())
+        raw = f"{self.rule}|{self.file}|{self.function}|{self.symbol}|{norm}"
+        return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass

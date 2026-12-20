@@ -13,10 +13,12 @@
   const badge = s => `<span class="badge sev-${s}">${s === "Critical" ? "&#9650; " : s === "High" ? "&#9679; " : ""}${s}</span>`;
   const params = new URLSearchParams(location.search);
   if (params.get("embed")) document.body.classList.add("embedded");
+  const PRINT = !!params.get("print");
+  if (PRINT) document.body.classList.add("printing");
 
   /* ---------- tabs ---------- */
   const PAGES = [["overview", "Overview"], ["findings", "Analysis"], ["memory", "Memory"], ["relations", "Relations"],
-    ["symbols", "Symbols"], ["recommendations", "Safety measures"]];
+    ["symbols", "Symbols"], ["system", "Tasks & timing"], ["compliance", "Compliance"], ["recommendations", "Safety measures"]];
   const rendered = {};
   function show(id) {
     document.querySelectorAll("section.page").forEach(s => s.classList.toggle("active", s.id === "page-" + id));
@@ -34,8 +36,16 @@
       b.textContent = label; b.dataset.page = id; b.onclick = () => show(id);
       nav.appendChild(b);
     });
+    if (PRINT) {
+      PAGES.forEach(([id]) => { rendered[id] = true; RENDER[id](); });
+      document.querySelectorAll("section.page").forEach(s => s.classList.add("active"));
+      document.querySelectorAll(".finding").forEach(f => f.classList.add("open"));
+      document.body.dataset.ready = "1";
+      return;
+    }
     const start = params.get("page") || (location.hash || "#overview").slice(1);
     show(PAGES.some(p => p[0] === start) ? start : "overview");
+    document.body.dataset.ready = "1";
   }
 
   /* ---------- shared bits ---------- */
@@ -111,6 +121,8 @@
       h += '<div class="grid2"><div class="card"><h3 style="margin-top:0">Findings by severity</h3>' + sevChart(sev) + '</div>';
       h += '<div class="card"><h3 style="margin-top:0">Top risks</h3>' + topRisks() + '</div></div>';
       h += '<div class="card"><h3 style="margin-top:0">Where the risks are: findings per file and rule group</h3>' + heatmap() + '</div>';
+      if (D.baseline || (D.history && D.history.length > 1)) h += '<div class="grid2">' + baselineCard() + trendCard() + '</div>';
+      if (D.ai_review) h += aiCard();
     }
     $("#page-overview").innerHTML = h;
     document.querySelectorAll("#page-overview [data-finding]").forEach(el => el.onclick = () => { show("findings"); openFinding(+el.dataset.finding); });
@@ -140,16 +152,59 @@
     const files = Object.keys(byFile).sort((a, b) => sum(byFile[b]) - sum(byFile[a]));
     if (!files.length) return '<div class="muted">No findings.</div>';
     const max = Math.max(...files.flatMap(f => groups.map(g => byFile[f][g] || 0)));
-    let h = '<table class="heat"><thead><tr><th>File</th>' + groups.map(g => `<th style="text-align:center">${esc(D.groups[g])}</th>`).join("") + '<th class="num">Total</th></tr></thead><tbody>';
+    let h = '<div class="scroll"><table class="heat"><thead><tr><th>File</th>' + groups.map(g => `<th style="text-align:center" title="${esc(D.groups[g])}">${esc(g)}</th>`).join("") + '<th class="num">Total</th></tr></thead><tbody>';
     files.forEach(f => {
       h += `<tr><td style="text-align:left;font-weight:400">${esc(f)}</td>` + groups.map(g => {
         const n = byFile[f][g] || 0, a = n ? 0.15 + 0.85 * n / max : 0;
         return `<td style="background:rgba(200,16,46,${a.toFixed(2)});color:${a > 0.55 ? "#fff" : "#111"}">${n || ""}</td>`;
       }).join("") + `<td class="num">${sum(byFile[f])}</td></tr>`;
     });
-    return h + "</tbody></table>";
+    return h + '</tbody></table></div><div class="small muted" style="margin-top:6px">' + groups.map(g => `<b>${esc(g)}</b> ${esc(D.groups[g])}`).join(" · ") + "</div>";
   }
   const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+  const signed = n => (n > 0 ? "+" : "") + n;
+  function baselineCard() {
+    const b = D.baseline;
+    if (!b) return "";
+    const m = b.memory || {};
+    return `<div class="card"><h3 style="margin-top:0">Compared with baseline</h3><p class="small muted" style="margin-top:0">${esc(b.label || "baseline")} from ${esc(b.date || "")}</p>
+      <div class="tiles">${tile("New findings", b.new, "not in the baseline", b.new > 0)}${tile("Fixed", b.fixed.length, "gone since the baseline")}${tile("Still open", b.existing, "also in the baseline")}</div>
+      <table><thead><tr><th>Memory</th><th class="num">Baseline</th><th class="num">Now</th><th class="num">Change</th></tr></thead><tbody>${Object.entries(m).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${fmtB(v.before)}</td><td class="num">${fmtB(v.after)}</td><td class="num" style="color:${v.delta > 0 ? "#C8102E" : "#111"}">${signed(v.delta)} B</td></tr>`).join("")}</tbody></table>
+      ${b.fixed.length ? `<details><summary class="small">Fixed findings (${b.fixed.length})</summary><ul class="small">${b.fixed.slice(0, 50).map(f => `<li>${esc(f.rule)} ${esc(f.title)} · ${esc(f.file)}:${f.line}</li>`).join("")}</ul></details>` : ""}</div>`;
+  }
+  function trendCard() {
+    const H = D.history || [];
+    if (H.length < 2) return "";
+    const W = 560, Ht = 220, pl = 40, pb = 30, sevs = ["Critical", "High", "Medium", "Low"];
+    const tot = H.map(h => sevs.reduce((s, k) => s + (h.counts[k] || 0), 0));
+    const max = Math.max(1, ...tot);
+    const x = i => pl + i * (W - pl - 20) / (H.length - 1), y = v => Ht - pb - v / max * (Ht - pb - 16);
+    let s = `<svg viewBox="0 0 ${W} ${Ht}" width="100%" role="img" aria-label="Findings over time">`;
+    for (let g = 0; g <= 4; g++) { const v = Math.round(max * g / 4); s += `<line x1="${pl}" x2="${W - 20}" y1="${y(v)}" y2="${y(v)}" stroke="#E5E7EB"/><text x="${pl - 6}" y="${y(v) + 4}" font-size="10" text-anchor="end" fill="#6B7280">${v}</text>`; }
+    sevs.forEach(k => {
+      const pts = H.map((h, i) => `${x(i)},${y(h.counts[k] || 0)}`).join(" ");
+      s += `<polyline points="${pts}" fill="none" stroke="${SEVCOL[k]}" stroke-width="2"/>`;
+      H.forEach((h, i) => { s += `<circle cx="${x(i)}" cy="${y(h.counts[k] || 0)}" r="3" fill="${SEVCOL[k]}"><title>${esc(h.date)} ${k}: ${h.counts[k] || 0}</title></circle>`; });
+    });
+    [0, H.length - 1].forEach(i => { s += `<text x="${x(i)}" y="${Ht - 10}" font-size="10" text-anchor="${i ? "end" : "start"}" fill="#6B7280">${esc((H[i].date || "").slice(0, 10))}</text>`; });
+    s += "</svg>";
+    return `<div class="card"><h3 style="margin-top:0">Trend (${H.length} runs)</h3><div class="legend">${sevs.map(k => `<span><i style="background:${SEVCOL[k]}"></i>${k}</span>`).join("")}</div>${s}</div>`;
+  }
+  function aiCard() {
+    const a = D.ai_review;
+    return `<div class="card"><h3 style="margin-top:0">AI review (${esc(a.model)})</h3><div class="tiles">${tile("Reviewed", a.reviewed, "most severe findings first")}${tile("Confirmed", a.true_positive, "real defects")}${tile("Doubtful", a.false_positive, "likely false positives", a.false_positive > 0)}${tile("Undecided", a.uncertain, "need more context")}</div>${(a.errors || []).map(e => `<div class="small muted">${esc(e)}</div>`).join("")}<p class="small muted">AI verdicts are advice for the reviewer, not proof. Each one is shown on its finding in the Analysis tab.</p></div>`;
+  }
+  function diffBlock(p) {
+    if (!p || !p.file) return "";
+    const parts = [p].concat(p.more || []);
+    return '<div class="small" style="margin-top:8px"><b>Fix preview</b> (not applied: export it as a patch from the app or with --patch)</div>' + parts.map(q =>
+      `<pre class="code diff"><div class="dh">${esc(q.file)}:${q.line}</div><div class="del">- ${esc(q.old)}</div>${q.new.split("\n").map(l => `<div class="add">+ ${esc(l)}</div>`).join("")}</pre>`).join("");
+  }
+  const AIV = { true_positive: ["Confirmed by AI", "red"], false_positive: ["AI: likely false positive", ""], uncertain: ["AI: undecided", ""] };
+  function aiBlock(ai) {
+    if (!ai || !ai.verdict) return "";
+    return `<div class="aibox"><b>${esc(AIV[ai.verdict][0])}</b> <span class="small muted">(${esc(ai.model || "")})</span><div>${esc(ai.explanation)}</div>${ai.fix ? `<pre class="code">${esc(ai.fix)}</pre>` : ""}</div>`;
+  }
 
   /* ---------- findings ---------- */
   const fstate = { sev: new Set(SEV), q: "", group: "", showSupp: true };
@@ -159,11 +214,13 @@
     let h = `<h2>Analysis findings</h2><p class="lead">${D.findings.length} findings from ${D.rules.length} rules. Click a finding to see the code, the explanation and the fix.</p>`;
     h += '<div class="toolbar">' + SEV.map(s => `<button class="btn on" data-sev="${s}">${s} (${D.findings.filter(f => f.severity === s).length})</button>`).join("") +
       `<select id="f-group"><option value="">All rule groups</option>${Object.entries(D.groups).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select>` +
+      (D.baseline ? '<button class="btn" id="f-new">Only new</button>' : "") +
       '<input type="search" id="f-q" placeholder="Search file, function, variable, rule…"></div><div id="f-list"></div>';
     el.innerHTML = h;
     el.querySelectorAll("[data-sev]").forEach(b => b.onclick = () => { const s = b.dataset.sev; fstate.sev.has(s) ? fstate.sev.delete(s) : fstate.sev.add(s); b.classList.toggle("on"); listFindings(); });
     $("#f-q").oninput = e => { fstate.q = e.target.value.toLowerCase(); listFindings(); };
     $("#f-group").onchange = e => { fstate.group = e.target.value; listFindings(); };
+    if ($("#f-new")) $("#f-new").onclick = e => { fstate.onlyNew = !fstate.onlyNew; e.target.classList.toggle("on", fstate.onlyNew); listFindings(); };
     listFindings();
   }
   function listFindings() {
@@ -171,14 +228,15 @@
     D.findings.forEach((f, i) => {
       if (!fstate.sev.has(f.severity)) return;
       if (fstate.group && f.rule.split("-")[0] !== fstate.group) return;
+      if (fstate.onlyNew && f.status !== "new") return;
       if (fstate.q && !(f.rule + f.title + f.file + f.function + f.symbol + f.message).toLowerCase().includes(fstate.q)) return;
       const refs = Object.entries(f.refs || {}).filter(([, v]) => v && v !== "-").map(([k, v]) => `<span class="chip">${esc(k)}: ${esc(v)}</span>`).join("");
       out.push(`<div class="finding ${f.severity}${f.suppressed ? " suppressed" : ""}" id="finding-${i}">
         <div class="head">${badge(f.severity)}<span class="chip black">${esc(f.rule)}</span><span class="t">${esc(f.title)}</span>
-        <span class="chip">${esc(f.confidence)} confidence</span>${f.suppressed ? '<span class="chip">suppressed</span>' : ""}
+        <span class="chip">${esc(f.confidence)} confidence</span>${f.suppressed ? '<span class="chip">suppressed</span>' : ""}${f.status === "new" ? '<span class="chip red">new</span>' : ""}${f.ai && f.ai.verdict ? `<span class="chip ${AIV[f.ai.verdict][1]}">${esc(AIV[f.ai.verdict][0])}</span>` : ""}${f.patch && f.patch.file ? '<span class="chip">fix preview</span>' : ""}
         <span class="loc">${esc(f.file)}:${f.line}${f.function ? " · " + esc(f.function) : ""}</span></div>
         <div class="body"><div class="msg">${esc(f.message)}</div>${codeBlock(f.file, f.line)}
-        <div class="fix"><b>Fix:</b> ${esc(f.fix)}</div>${refs}${f.suppressed ? `<div class="small muted">Suppressed: ${esc(f.suppress_reason)}</div>` : ""}</div></div>`);
+        <div class="fix"><b>Fix:</b> ${esc(f.fix)}</div>${diffBlock(f.patch)}${aiBlock(f.ai)}${refs}${f.suppressed ? `<div class="small muted">Suppressed: ${esc(f.suppress_reason)}</div>` : ""}</div></div>`);
     });
     $("#f-list").innerHTML = out.join("") || '<div class="empty">No findings match the filter.</div>';
     document.querySelectorAll(".finding .head").forEach(h => h.onclick = () => h.parentElement.classList.toggle("open"));
@@ -209,6 +267,7 @@
     h += '<div class="card"><h3 style="margin-top:0">Static memory per file</h3><div class="legend"><span><i style="background:#111"></i>.data</span><span><i style="background:#6B7280"></i>.bss</span><span><i style="background:#C8102E"></i>.rodata</span></div>';
     h += files.length ? hbar(files.map(f => ({ label: f.path, parts: [{ v: f.data, c: SECCOL[".data"], n: ".data" }, { v: f.bss, c: SECCOL[".bss"], n: ".bss" }, { v: f.rodata, c: SECCOL[".rodata"], n: ".rodata" }] })), { title: "Static memory per file" }) : '<div class="muted">No static data.</div>';
     h += "</div>";
+    h += exactCard();
     h += '<div class="card"><h3 style="margin-top:0">Biggest objects</h3><div class="toolbar"><button class="btn on" data-tm="ram">RAM (.data + .bss)</button><button class="btn" data-tm="flash">Flash (.rodata)</button></div><div id="treemap"></div></div>';
     h += '<div class="grid2"><div class="card"><h3 style="margin-top:0">Worst-case stack path</h3><div id="stackpath"></div></div>';
     h += '<div class="card"><h3 style="margin-top:0">Functions by worst-case stack</h3><div class="scroll" style="max-height:420px"><table id="stack-tbl"><thead><tr><th>Function</th><th>File</th><th class="num">Own frame</th><th class="num">Worst path</th><th>Notes</th></tr></thead><tbody>' +
@@ -222,6 +281,22 @@
     treemap("ram");
     const wt = D.memory.worst_task;
     stackPath(wt ? wt.function : F.findIndex(f => f.defined));
+  }
+  function exactCard() {
+    const X = D.memory.exact;
+    if (!X || !X.sections) return '<div class="card small muted">Figures above are estimates from the source. Load the linked .elf and/or the linker .map file to compare with the exact sizes.</div>';
+    const T = D.memory.totals || {}, S = X.sections;
+    let h = `<div class="card"><h3 style="margin-top:0">Estimated vs. linker (exact)</h3><p class="small muted" style="margin-top:0">From ${X.sources.map(esc).join(", ")}. The image also contains start-up code and libraries, so totals are higher than the project's own share.</p>`;
+    h += '<table><thead><tr><th>Section</th><th class="num">Estimated</th><th class="num">Linker</th><th class="num">Difference</th></tr></thead><tbody>' +
+      ["data", "bss", "rodata"].map(k => `<tr><td>.${k}</td><td class="num">${fmtB(T[k] || 0)}</td><td class="num">${fmtB(S[k] || 0)}</td><td class="num">${signed((S[k] || 0) - (T[k] || 0))} B</td></tr>`).join("") +
+      `<tr><td>.text (code)</td><td class="num">-</td><td class="num">${fmtB(S.text || 0)}</td><td></td></tr><tr><td><b>Flash</b> (.text + .rodata + .data)</td><td></td><td class="num"><b>${fmtB(X.flash || 0)}</b></td><td></td></tr></tbody></table>`;
+    const vs = X.symbols.filter(s => s.kind === "variable"), fs = X.symbols.filter(s => s.kind === "function").sort((a, b) => b.measured - a.measured);
+    const off = vs.filter(s => s.estimated !== s.measured);
+    h += `<div class="grid2"><div><h4>Variables: ${vs.length} matched, ${off.length} differ</h4><div class="scroll" style="max-height:300px"><table><thead><tr><th>Variable</th><th class="num">Estimated</th><th class="num">Linker</th><th>Section</th></tr></thead><tbody>${(off.length ? off : vs).slice(0, 200).map(s => `<tr><td>${esc(s.name)}</td><td class="num">${s.estimated}</td><td class="num"${s.estimated !== s.measured ? ' style="color:#C8102E"' : ""}>${s.measured}</td><td class="small">${esc(s.section)}</td></tr>`).join("")}</tbody></table></div></div>`;
+    h += `<div><h4>Code size per function (top 30)</h4>${fs.length ? hbar(fs.slice(0, 30).map(s => ({ label: s.name, parts: [{ v: s.measured, c: "#111", n: ".text" }] })), { title: "code size", labelWidth: 200, width: 560 }) : '<div class="muted">No function symbols matched.</div>'}</div></div>`;
+    if (X.files && X.files.length) h += '<h4>Per file (from the .map)</h4><table><thead><tr><th>File</th><th class="num">.text</th><th class="num">.data est / map</th><th class="num">.bss est / map</th><th class="num">.rodata est / map</th></tr></thead><tbody>' +
+      X.files.map(r => `<tr><td>${esc(r.file)}</td><td class="num">${r.measured.text}</td>${["data", "bss", "rodata"].map(k => `<td class="num">${r.estimated[k]} / ${r.measured[k]}</td>`).join("")}</tr>`).join("") + "</tbody></table>";
+    return h + "</div>";
   }
   function stackPath(fi) {
     const el = $("#stackpath"); if (!el) return;
@@ -419,6 +494,65 @@
     document.querySelectorAll("[data-f-i]").forEach(el => el.onclick = () => { show("relations"); fnGraph(+el.dataset.fI); });
   }
 
+  /* ---------- tasks & timing ---------- */
+  function renderSystem() {
+    const Y = D.system || {}, O = Y.os, Tm = Y.timing, A = Y.arxml;
+    let h = '<h2>Tasks, cores and timing</h2><p class="lead">Which task or interrupt runs which code, on which core, with how much stack, and a rough run-time estimate per function.</p>';
+    if (O && (O.tasks.length || O.isrs.length)) {
+      h += `<div class="card"><h3 style="margin-top:0">Tasks and interrupts</h3><p class="small muted" style="margin-top:0">Found in: ${esc((O.sources || []).join(", ") || "ISR name patterns only")}. ${O.cores && O.cores.length > 1 ? `Multicore: cores ${O.cores.join(", ")}.` : ""}</p><table><thead><tr><th>Name</th><th>Kind</th><th>Entry function</th><th class="num">Priority</th><th class="num">Core</th><th class="num">Stack given</th><th class="num">Stack needed</th><th class="num">Functions reached</th><th class="num">Run time (est.)</th></tr></thead><tbody>` +
+        O.tasks.map(t => sysRow(t, "Task")).join("") + O.isrs.map(t => sysRow(t, "ISR")).join("") + "</tbody></table></div>";
+    } else {
+      h += '<div class="card small muted">No RTOS tasks found. Add a proanaly_os.json (tasks with entry, priority, core, stack_bytes), an OSEK/AUTOSAR .oil file, or use FreeRTOS xTaskCreate calls so ProAnaly can check races between tasks and cores and per-task stacks.</div>';
+    }
+    if (Tm) {
+      const rows = Tm.functions.filter(r => r.function >= 0).slice(0, 40);
+      h += `<div class="card"><h3 style="margin-top:0">Run-time estimate</h3><p class="small muted" style="margin-top:0">Statements × loop iterations, callees added. ${Tm.cycles_per_statement} cycles per statement at ${Tm.cpu_mhz} MHz (set in the profile). Interrupt budget ${Tm.isr_budget_us ? Tm.isr_budget_us + " µs" : "not set"}. A ≥ sign means a loop count was unknown, so the real time can be higher. Use this to rank code, then measure on the target.</p>` +
+        hbarT(rows.map(r => ({ label: F[r.function].name, v: r.us, c: r.isr ? "#C8102E" : "#111", unk: r.unknown })), Tm.isr_budget_us) + "</div>";
+    }
+    if (A && A.swcs && A.swcs.length) {
+      h += `<div class="card"><h3 style="margin-top:0">AUTOSAR components (ARXML)</h3><p class="small muted" style="margin-top:0">${A.files.map(esc).join(", ")}</p>`;
+      A.swcs.forEach(sw => {
+        h += `<h4>${esc(sw.name)} <span class="chip">${esc(sw.kind.replace("-SW-COMPONENT-TYPE", "").toLowerCase())}</span></h4><table><thead><tr><th>Port</th><th>Direction</th><th>Interface</th><th>Data elements</th></tr></thead><tbody>` +
+          sw.ports.map(p => `<tr><td>${esc(p.name)}</td><td>${p.dir === "P" ? "provided (P)" : p.dir === "R" ? "required (R)" : "PR"}</td><td>${esc(p.interface)}</td><td class="small">${p.elements.map(e => `${esc(e.name)}: ${esc(e.type)}${e.size ? " (" + e.size + " B)" : ""}`).join(", ")}</td></tr>`).join("") +
+          '</tbody></table><div class="small" style="margin-top:6px">Runnables: ' + sw.runnables.map(r => `<span class="chip ${r.function < 0 ? "red" : ""}">${esc(r.name)} → ${esc(r.symbol)}${r.function < 0 ? " (missing)" : ""}</span>`).join("") + "</div>";
+      });
+      h += (A.errors || []).map(e => `<div class="small muted">${esc(e)}</div>`).join("") + "</div>";
+    }
+    $("#page-system").innerHTML = h;
+  }
+  function sysRow(t, kind) {
+    const f = t.entry >= 0 ? F[t.entry] : null;
+    const need = t.worst_stack, over = t.stack_bytes && need != null && need > t.stack_bytes;
+    const us = f && f.cost != null && D.system.timing ? (f.cost * D.system.timing.us_per_statement).toFixed(1) + " µs" : "";
+    return `<tr><td><b>${esc(t.name)}</b></td><td>${kind === "ISR" ? '<span class="chip red">ISR</span>' : "Task"}</td><td>${f ? esc(f.name) : '<span class="muted">not found</span>'}</td><td class="num">${t.priority ?? ""}</td><td class="num">${t.core ?? ""}</td><td class="num">${t.stack_bytes ? fmtB(t.stack_bytes) : ""}</td><td class="num"${over ? ' style="color:#C8102E;font-weight:600"' : ""}>${need != null ? fmtB(need) : ""}</td><td class="num">${t.reach || ""}</td><td class="num">${f && f.cost_unknown ? "≥ " : ""}${us}</td></tr>`;
+  }
+  function hbarT(items, budget) {
+    if (!items.length) return '<div class="muted">No functions.</div>';
+    const W = 820, lw = 220, rh = 18, gap = 5, max = Math.max(budget || 0, ...items.map(i => i.v), 0.001);
+    const H = items.length * (rh + gap) + 24, sc = v => v / max * (W - lw - 90);
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="Run-time estimate">`;
+    items.forEach((it, i) => {
+      const y = i * (rh + gap) + 4;
+      s += `<text x="${lw - 8}" y="${y + 13}" text-anchor="end" font-size="12" fill="#111">${esc(it.label.slice(0, 32))}</text><rect x="${lw}" y="${y}" width="${Math.max(sc(it.v), 1)}" height="${rh}" fill="${it.c}"/><text x="${lw + Math.max(sc(it.v), 1) + 6}" y="${y + 13}" font-size="11" fill="#4B5563">${it.unk ? "≥ " : ""}${it.v.toFixed(2)} µs</text>`;
+    });
+    if (budget) { const lx = lw + sc(budget); s += `<line x1="${lx}" x2="${lx}" y1="0" y2="${H - 18}" stroke="#C8102E" stroke-dasharray="4 3"/><text x="${lx}" y="${H - 4}" text-anchor="middle" font-size="11" fill="#C8102E">ISR budget</text>`; }
+    return s + "</svg>";
+  }
+
+  /* ---------- compliance ---------- */
+  function renderCompliance() {
+    const C = D.compliance;
+    let h = '<h2>MISRA C:2012 compliance summary</h2>';
+    if (!C) { $("#page-compliance").innerHTML = h + '<div class="empty">Press <b>Analyze</b> to build the compliance summary.</div>'; return; }
+    h += `<p class="lead">${esc(C.note)} Suppressed findings with a reason count as recorded deviations.</p>`;
+    h += '<div class="tiles">' + ["Mandatory", "Required", "Advisory"].map(k => { const c = C.counts[k]; return tile(k, `${c.compliant + c.deviated} / ${c.total}`, `${c.violated} violated · ${c.deviated} deviated`, c.violated > 0 && k !== "Advisory"); }).join("") +
+      tile("Overall", C.compliant ? "Compliant" : "Not compliant", "for the guidelines checked", !C.compliant) + "</div>";
+    h += '<div class="scroll"><table id="cmp-tbl"><thead><tr><th>Guideline</th><th>Category</th><th>Status</th><th class="num">Violations</th><th class="num">Deviations</th><th>Checked by</th><th>Deviation reasons</th></tr></thead><tbody>' +
+      C.rows.map(r => `<tr><td>${esc(r.guideline)}</td><td>${esc(r.category)}</td><td>${r.status === "Violated" ? '<span class="chip red">Violated</span>' : r.status === "Deviated" ? '<span class="chip">Deviated</span>' : '<span class="chip black">Compliant</span>'}${r.note ? `<div class="small muted">${esc(r.note)}</div>` : ""}</td><td class="num">${r.violations}</td><td class="num">${r.deviations}</td><td class="small">${r.checked_by.map(esc).join(", ")}</td><td class="small">${r.deviation_reasons.map(esc).join("; ")}</td></tr>`).join("") + "</tbody></table></div>";
+    $("#page-compliance").innerHTML = h;
+    sortable($("#cmp-tbl"));
+  }
+
   /* ---------- recommendations ---------- */
   function renderRecs() {
     let h = `<h2>Safety measures</h2><p class="lead">A hardening plan chosen from what the analysis found, most urgent first. Each finding also carries its own fix in the Analysis tab.</p>`;
@@ -426,12 +560,12 @@
     D.recommendations.forEach(r => {
       h += `<div class="rec"><h4>${badge(r.priority)} ${esc(r.title)}${r.findings ? ` <span class="chip">${r.findings} finding${r.findings > 1 ? "s" : ""}</span>` : ""}</h4><div class="muted small">${esc(r.why)}</div><ul>${r.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ul>${r.rules.length ? `<div style="margin-top:6px">${r.rules.map(x => `<span class="chip">${x}</span>`).join("")}</div>` : ""}</div>`;
     });
-    h += '<h3>Rules and standards</h3><div class="scroll"><table><thead><tr><th>Rule</th><th>Check</th><th>Default severity</th><th>MISRA C:2012</th><th>CERT C</th><th>ISO 26262-6</th></tr></thead><tbody>' +
-      D.rules.map(r => `<tr><td class="mono">${r.id}</td><td>${esc(r.title)}</td><td>${badge(r.severity)}</td><td class="small">${esc(r.refs["MISRA C:2012"] || "")}</td><td class="small">${esc(r.refs["CERT C"] || "")}</td><td class="small">${esc(r.refs["ISO 26262-6"] || "")}</td></tr>`).join("") + "</tbody></table></div>";
+    h += '<h3>Rules and standards</h3><div class="scroll"><table><thead><tr><th>Rule</th><th>Check</th><th>Default severity</th><th>MISRA C:2012</th><th>CERT C</th><th>ISO 26262-6 / AUTOSAR</th></tr></thead><tbody>' +
+      D.rules.map(r => `<tr><td class="mono">${r.id}</td><td>${esc(r.title)}</td><td>${badge(r.severity)}</td><td class="small">${esc(r.refs["MISRA C:2012"] || "")}</td><td class="small">${esc(r.refs["CERT C"] || "")}</td><td class="small">${esc(r.refs["ISO 26262-6"] || r.refs["AUTOSAR"] || r.refs["AUTOSAR OS"] || "")}</td></tr>`).join("") + "</tbody></table></div>";
     h += '<p class="small muted">ProAnaly cites rule numbers only. It finds likely defects; it is not a qualified tool under ISO 26262-8 and does not replace a qualified MISRA checker.</p>';
     $("#page-recommendations").innerHTML = h;
   }
 
-  const RENDER = { overview: renderOverview, findings: renderFindings, memory: renderMemory, relations: renderRelations, symbols: renderSymbols, recommendations: renderRecs };
+  const RENDER = { overview: renderOverview, findings: renderFindings, memory: renderMemory, relations: renderRelations, symbols: renderSymbols, system: renderSystem, compliance: renderCompliance, recommendations: renderRecs };
   init();
 })();

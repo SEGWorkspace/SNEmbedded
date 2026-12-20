@@ -43,3 +43,31 @@ whether a local is written on every path before a read.
 
 PySide6 with a Qt WebEngine view for the charts and graphs, which are the HTML report rendered in embedded mode
 (`?embed=1&page=…`). Parsing and analysis run in a worker thread with progress reporting.
+
+## Version 1.1 additions
+
+* **Post-load stages** (`project.post_load`): RTOS task detection (`rtos.py`), ARXML reading (`arxml.py`) and the
+  timing model (`timing.py`) run after memory, because they need worst-case stack and the call graph.
+* **More parse-time events**: `alloc`, `free`, `deref` (with "tested against NULL so far"), `ptr_assign`,
+  `callsite` (per argument: constant value, array length, variable, function reference, string), `rte`,
+  `ptr_cast`, `sign_mix` (MISRA essential signedness, before integer promotion), `discarded_return`, `union`,
+  `fallthrough`, `elseif_no_else`, `non_bool_cond`, `logical_side_effect`, `stdio`, `stdarg`, and `lock` enter /
+  exit with source offsets.
+* **Inter-procedural bounds** (MEM-09/10): a call site's constant argument is mapped onto the callee's parameter;
+  a parameter used as an index, or as the bound of a loop whose counter indexes an array (local, global, or an
+  array passed by the caller), is checked against the array length.
+* **Pointer flow** (PTR-01..04) is intra-procedural and ordered by source offset; an event only counts when the
+  earlier one is on every path to it (its condition path is a prefix of the later one's), so a `free` in one branch
+  does not flag a use in the other.
+* **Lock regions** (SHR-03): an access is protected when its offset lies between a lock enter call and the next exit
+  call in the same function. Across cores only spinlock-type locks count; disabling interrupts does not.
+* **Exact memory** (`binfile.py`): a struct-based ELF reader (32/64-bit, either endianness) sums `SHF_ALLOC`
+  sections by kind and reads `.symtab` (`name.N` static locals are mapped back to `name`).
+* **Baselines** (`baseline.py`): findings are matched by a fingerprint of rule, file, function, symbol and the
+  whitespace-normalised source line, so unrelated edits that move lines do not create "new" findings.
+* **Fix previews** (`analysis/fixes.py`, `patches.py`): only edits that are unambiguous on one line (plus matching
+  header `extern` lines) are offered; the diff is built bottom-up and a patch is skipped if the line changed.
+* **AI review** (`ai_review.py`): opt-in; 5 findings per request with ±15 source lines each, structured output
+  (`messages.parse` with a Pydantic schema), verdicts stored on `Finding.ai`.
+* **PDF** (`report/pdf.py`): the HTML report with `?print=1` renders every page expanded; Qt WebEngine prints it
+  when `document.body.dataset.ready` is set.

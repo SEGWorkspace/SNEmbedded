@@ -44,7 +44,36 @@ def cmd_analyze(a: argparse.Namespace) -> int:
     model = load_project(root, profile, progress=_progress, workers=a.jobs)
     if a.su:
         compute_memory(model, profile, read_stack_usage(a.su))
+        from .project import post_load
+        post_load(model, profile)
+    if a.elf or a.map:
+        from .binfile import apply_build_output
+        ex = apply_build_output(model, a.elf, a.map)
+        sec = ex.get("sections") or {}
+        print(f"Linker: .text {sec.get('text', 0)} B, .data {sec.get('data', 0)} B, .bss {sec.get('bss', 0)} B, "
+              f".rodata {sec.get('rodata', 0)} B")
     findings = analyze(model, profile, suppressions=suppress.load(root))
+    from . import baseline as bl
+    if a.baseline:
+        if Path(a.baseline).exists():
+            res = bl.compare(model, bl.load(a.baseline))
+            print(f"Baseline: {res['new']} new, {len(res['fixed'])} fixed, {res['existing']} unchanged")
+        else:
+            print(f"Baseline {a.baseline} not found: every finding counts as new.")
+            res = bl.compare(model, {"findings": [], "memory": {}})
+    if a.ai_review:
+        from .ai_review import review
+        try:
+            r = review(model, limit=a.ai_review, model_id=a.ai_model or profile.ai_model)
+            print(f"AI review ({r['model']}): {r['reviewed']} reviewed, {r['true_positive']} confirmed, "
+                  f"{r['false_positive']} likely false positives, {r['uncertain']} undecided")
+            for e in r["errors"]:
+                print(f"  AI review: {e}")
+        except RuntimeError as exc:
+            print(f"AI review skipped: {exc}")
+    if a.history:
+        hist = bl.append_history(model, a.history, label=a.label or "")
+        print(f"History: {len(hist)} runs in {a.history}")
     s = model.summary()
     print(f"ProAnaly {__version__}: {s['files']} files, {s['functions']} functions, {s['variables']} variables, "
           f"{s['macros']} macros in {time.time() - t0:.1f}s")
@@ -74,6 +103,27 @@ def cmd_analyze(a: argparse.Namespace) -> int:
     if a.csv or out:
         files = save_csv(model, a.csv or out / "csv")
         print(f"CSV: {files[0].parent}")
+    if a.markdown or out:
+        from .report.markdown import save_markdown
+        print(f"Markdown summary: {save_markdown(model, a.markdown or out / 'proanaly_summary.md')}")
+    if a.patch or out:
+        from .patches import patched_findings, save_patch
+        p = save_patch(model, a.patch or out / "proanaly_fixes.patch")
+        print(f"Fix previews: {len(patched_findings(model))} in {p} (review, then 'git apply')")
+    if a.pdf:
+        from .report.pdf import save_pdf
+        try:
+            print(f"PDF report: {save_pdf(model, a.pdf)}")
+        except Exception as exc:          # Qt WebEngine missing or no GPU/display support
+            print(f"PDF export failed: {exc}")
+    if a.save_baseline:
+        print(f"Baseline saved: {bl.save(model, a.save_baseline, label=a.label or '')}")
+    if a.fail_on_new and a.baseline:
+        limit = SEVERITY_RANK[a.fail_on_new.capitalize()]
+        new = [f for f in findings if f.status == "new" and SEVERITY_RANK[f.severity] <= limit]
+        if new:
+            print(f"FAILED: {len(new)} new finding(s) at {a.fail_on_new} or worse.")
+            return 2
     if a.fail_on:
         limit = SEVERITY_RANK[a.fail_on.capitalize()]
         bad = [f for f in findings if not f.suppressed and SEVERITY_RANK[f.severity] <= limit]
@@ -116,6 +166,21 @@ def main(argv: list[str] | None = None) -> int:
     an.add_argument("--db", help="SQLite model path")
     an.add_argument("--csv", help="folder for CSV tables")
     an.add_argument("--fail-on", choices=[s.lower() for s in SEVERITIES], help="exit 2 if findings at this level")
+    an.add_argument("--elf", help="linked ELF image: exact symbol and section sizes")
+    an.add_argument("--map", help="GNU ld .map file: exact per-file section sizes")
+    an.add_argument("--markdown", help="Markdown summary path (for PR comments / CI job summaries)")
+    an.add_argument("--patch", help="write fix previews as a unified diff (sources are never changed)")
+    an.add_argument("--pdf", help="PDF report path (needs PySide6 with Qt WebEngine)")
+    an.add_argument("--save-baseline", help="save this run's findings and memory as a baseline JSON")
+    an.add_argument("--baseline", help="compare with a baseline JSON: findings become new / existing")
+    an.add_argument("--fail-on-new", choices=[s.lower() for s in SEVERITIES],
+                    help="with --baseline: exit 2 only for NEW findings at this level or worse")
+    an.add_argument("--history", help="append this run to a history JSON (trend chart in the report)")
+    an.add_argument("--label", help="label for the baseline / history entry, e.g. a commit id")
+    an.add_argument("--ai-review", type=int, metavar="N",
+                    help="ask Claude to review the N most severe findings (sends code excerpts to the "
+                         "Anthropic API; needs 'pip install anthropic' and ANTHROPIC_API_KEY or 'ant auth login')")
+    an.add_argument("--ai-model", help="Claude model for --ai-review (default from the profile)")
     an.add_argument("-j", "--jobs", type=int, help="parallel parser processes")
     an.add_argument("-v", "--verbose", action="store_true", help="print every finding")
     an.set_defaults(func=cmd_analyze)

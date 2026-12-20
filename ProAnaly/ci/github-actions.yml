@@ -1,0 +1,69 @@
+# ProAnaly safety gate for GitHub Actions.
+# Copy to .github/workflows/proanaly.yml in the project you want to check.
+# - fails the job only for NEW Critical/High findings compared with the baseline on the main branch
+# - uploads SARIF so findings show inline on the pull request (Code scanning)
+# - writes a summary to the job page and as a pull request comment
+name: ProAnaly
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write      # SARIF upload
+  pull-requests: write        # PR comment
+
+jobs:
+  proanaly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ProAnaly
+        # ProAnaly is expected in tools/ProAnaly (copy or git submodule); change PROANALY below if it lives elsewhere
+        run: pip install libclang
+      - name: Restore baseline from main
+        uses: actions/cache/restore@v4
+        with:
+          path: .proanaly
+          key: proanaly-baseline-${{ github.run_id }}
+          restore-keys: proanaly-baseline-
+      - name: Analyze
+        run: |
+          mkdir -p .proanaly
+          PYTHONPATH=tools/ProAnaly python -m proanaly analyze . -p cortex-m -o proanaly-out \
+            --baseline .proanaly/baseline.json --fail-on-new high \
+            --history .proanaly/history.json --label "${GITHUB_SHA::8}"
+      - name: Job summary
+        if: always()
+        run: cat proanaly-out/proanaly_summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: proanaly-out/proanaly.sarif
+          category: proanaly
+      - name: Comment on pull request
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file proanaly-out/proanaly_summary.md
+      - name: Keep report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proanaly-report
+          path: proanaly-out
+      - name: Save new baseline (main only)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          PYTHONPATH=tools/ProAnaly python -m proanaly analyze . -p cortex-m \
+            --save-baseline .proanaly/baseline.json --label "${GITHUB_SHA::8}"
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: .proanaly
+          key: proanaly-baseline-${{ github.run_id }}

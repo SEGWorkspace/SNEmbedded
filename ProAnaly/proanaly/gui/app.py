@@ -10,7 +10,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QKeySequence
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFormLayout, QGridLayout,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout,
                                QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMainWindow,
                                QMessageBox, QProgressBar, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -28,7 +28,8 @@ except Exception:          # pragma: no cover - depends on the Qt install
     HAVE_WEB = False
 
 WEB_PAGES = [("overview", "Overview"), ("findings", "Analysis"), ("memory", "Memory"), ("relations", "Relations"),
-             ("symbols", "Symbols"), ("recommendations", "Safety measures")]
+             ("symbols", "Symbols"), ("system", "Tasks && timing"), ("compliance", "Compliance"),
+             ("recommendations", "Safety measures")]
 
 
 # ---- background work ------------------------------------------------------------------------------------------
@@ -66,19 +67,45 @@ def run_in_thread(owner, fn, *args, on_done, on_fail, on_progress=None):
     return th
 
 
-def _load(root: str, profile: Profile, su: str, progress=None) -> ProjectModel:
+def _load(root: str, profile: Profile, su: str, elf: str = "", map_file: str = "", progress=None) -> ProjectModel:
     from ..memory import compute_memory, read_stack_usage
-    from ..project import load_project
+    from ..project import load_project, post_load
     model = load_project(root, profile, progress=progress)
     if su:
         compute_memory(model, profile, read_stack_usage(su))
+        post_load(model, profile)
+    if elf or map_file:
+        from ..binfile import apply_build_output
+        apply_build_output(model, elf or None, map_file or None)
     return model
 
 
-def _analyze(model: ProjectModel, profile: Profile, progress=None) -> ProjectModel:
+def _analyze(model: ProjectModel, profile: Profile, baseline: str = "", history: str = "", ai_n: int = 0,
+             progress=None) -> ProjectModel:
+    from .. import baseline as bl
     from ..analysis.engine import analyze
     analyze(model, profile, progress=progress, suppressions=suppress.load(model.root))
+    if baseline and Path(baseline).exists():
+        bl.compare(model, bl.load(baseline))
+    if history:
+        bl.append_history(model, history)
+    if ai_n:
+        from ..ai_review import review
+        try:
+            review(model, limit=ai_n, model_id=profile.ai_model, progress=progress)
+        except RuntimeError as exc:
+            model.meta["ai_review"] = {"model": profile.ai_model, "reviewed": 0, "selected": 0, "true_positive": 0,
+                                       "false_positive": 0, "uncertain": 0, "errors": [str(exc)]}
     return model
+
+
+def history_path(root: str) -> str:
+    """Per-project run history, kept in the user's app data (never written into the project)."""
+    import hashlib
+    from PySide6.QtCore import QStandardPaths
+    base = Path(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation) or Path.home() / ".proanaly")
+    key = hashlib.sha1(str(Path(root).resolve()).encode()).hexdigest()[:12]
+    return str(base / "history" / f"{Path(root).name}-{key}.json")
 
 
 def _clone(url: str, token: str, branch: str, progress=None) -> str:
@@ -207,7 +234,38 @@ class ProjectPage(QWidget):
         f.addRow("ISR name patterns", self.isr)
         f.addRow("Stack usage files", self.su)
         top.addWidget(tgt, 2)
+
         lay.addLayout(top)
+
+        ext = QGroupBox("Build output, baseline and review")
+        g = QFormLayout(ext)
+        self.elf = QLineEdit()
+        self.elf.setPlaceholderText("linked .elf image: exact sizes (optional)")
+        self.map = QLineEdit()
+        self.map.setPlaceholderText("linker .map file (optional)")
+        self.baseline = QLineEdit()
+        self.baseline.setPlaceholderText("baseline .json saved earlier: marks findings new / fixed (optional)")
+        g.addRow("ELF file", self._with_browse(self.elf, "ELF (*.elf *.axf *.out);;All files (*)"))
+        g.addRow("Map file", self._with_browse(self.map, "Map (*.map);;All files (*)"))
+        g.addRow("Baseline", self._with_browse(self.baseline, "Baseline (*.json)"))
+        self.history = QCheckBox("Keep a history of runs for the trend chart")
+        self.history.setChecked(True)
+        g.addRow("", self.history)
+        airow = QHBoxLayout()
+        self.ai = QCheckBox("AI review with Claude")
+        self.ai.setToolTip("Sends the selected findings with about 30 lines of code around each one to the "
+                           "Anthropic API. Needs the 'anthropic' package and ANTHROPIC_API_KEY or 'ant auth login'.")
+        self.ai_n = QSpinBox()
+        self.ai_n.setRange(1, 200)
+        self.ai_n.setValue(20)
+        self.ai_n.setSuffix(" findings")
+        airow.addWidget(self.ai)
+        airow.addWidget(self.ai_n)
+        airow.addStretch(1)
+        g.addRow("", airow)
+        g.addRow("", label("AI review sends code excerpts to the Anthropic API. Leave it off for code that must "
+                           "not leave your network.", "muted", True))
+        lay.addWidget(ext)
 
         row = QHBoxLayout()
         self.load_btn = QPushButton("Load project")
@@ -245,6 +303,21 @@ class ProjectPage(QWidget):
         idx = self.profile.findData(last)
         self.profile.setCurrentIndex(idx if idx >= 0 else 0)
         self.apply_profile()
+
+    def _with_browse(self, edit: QLineEdit, filt: str) -> QWidget:
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(edit, 1)
+        b = QPushButton("Browse…")
+
+        def pick():
+            p, _ = QFileDialog.getOpenFileName(self, "Choose file", self.folder.text() or str(Path.home()), filt)
+            if p:
+                edit.setText(p)
+        b.clicked.connect(pick)
+        h.addWidget(b)
+        return w
 
     def browse(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Choose project folder", self.folder.text() or str(Path.home()))
@@ -314,7 +387,14 @@ class ExportPage(QWidget):
                   self.save_sarif),
                  ("CSV tables", "Variables, functions, accesses, memory per file and findings", self.save_csv),
                  ("JSON model", "The full project model", self.save_json),
-                 ("SQLite model", "The project model as SQL tables, for your own queries", self.save_db)]
+                 ("SQLite model", "The project model as SQL tables, for your own queries", self.save_db),
+                 ("PDF report", "Every report page in one printable document", self.save_pdf),
+                 ("fix previews", "Suggested one-line fixes as a unified diff for 'git apply' (sources are "
+                                  "never changed)", self.save_patch),
+                 ("Markdown summary", "Short summary for a pull request comment or CI job summary",
+                  self.save_md),
+                 ("baseline", "Freeze today's findings and memory: later runs show only what is new",
+                  self.save_baseline)]
         grid = QGridLayout()
         for r, (name, desc, fn) in enumerate(items):
             b = QPushButton(f"Save {name}…")
@@ -360,6 +440,39 @@ class ExportPage(QWidget):
         if p:
             self.win.model.save_sqlite(p)
             self.win.statusBar().showMessage(f"Saved {p}", 6000)
+
+    def save_pdf(self):
+        from ..report.pdf import save_pdf
+        p = self._ask("Save PDF report", "proanaly_report.pdf", "PDF (*.pdf)")
+        if p:
+            try:
+                save_pdf(self.win.model, p)
+                self.win.statusBar().showMessage(f"Saved {p}", 6000)
+            except Exception as exc:
+                QMessageBox.warning(self, "ProAnaly", f"PDF export failed: {exc}")
+
+    def save_patch(self):
+        from ..patches import patched_findings, save_patch
+        p = self._ask("Save fix previews", "proanaly_fixes.patch", "Patch (*.patch *.diff)")
+        if p:
+            save_patch(self.win.model, p)
+            self.win.statusBar().showMessage(f"Saved {len(patched_findings(self.win.model))} fix previews to {p}",
+                                             6000)
+
+    def save_md(self):
+        from ..report.markdown import save_markdown
+        p = self._ask("Save Markdown summary", "proanaly_summary.md", "Markdown (*.md)")
+        if p:
+            save_markdown(self.win.model, p)
+            self.win.statusBar().showMessage(f"Saved {p}", 6000)
+
+    def save_baseline(self):
+        from .. import baseline as bl
+        p = self._ask("Save baseline", "proanaly_baseline.json", "Baseline (*.json)")
+        if p:
+            bl.save(self.win.model, p)
+            self.win.project_page.baseline.setText(p)
+            self.win.statusBar().showMessage(f"Saved baseline {p}", 6000)
 
     def save_csv(self):
         from ..report.export import save_csv
@@ -549,8 +662,9 @@ class MainWindow(QMainWindow):
             return
         self.profile = self.project_page.build_profile()
         self.busy(True, f"Parsing {folder} …")
-        run_in_thread(self, _load, folder, self.profile, self.project_page.su.text().strip(),
-                      on_done=self._loaded, on_fail=self.on_fail, on_progress=self.on_progress)
+        pp = self.project_page
+        run_in_thread(self, _load, folder, self.profile, pp.su.text().strip(), pp.elf.text().strip(),
+                      pp.map.text().strip(), on_done=self._loaded, on_fail=self.on_fail, on_progress=self.on_progress)
 
     def _loaded(self, model: ProjectModel) -> None:
         self.model = model
@@ -574,8 +688,10 @@ class MainWindow(QMainWindow):
             self.on_load()
             return
         self.busy(True, "Analyzing …")
-        run_in_thread(self, _analyze, self.model, self.profile,
-                      on_done=self._analyzed, on_fail=self.on_fail, on_progress=self.on_progress)
+        pp = self.project_page
+        hist = history_path(self.model.root) if pp.history.isChecked() else ""
+        run_in_thread(self, _analyze, self.model, self.profile, pp.baseline.text().strip(), hist,
+                      pp.ai_n.value() if pp.ai.isChecked() else 0, on_done=self._analyzed, on_fail=self.on_fail, on_progress=self.on_progress)
 
     def _analyzed(self, model: ProjectModel) -> None:
         s = model.summary()["findings"]

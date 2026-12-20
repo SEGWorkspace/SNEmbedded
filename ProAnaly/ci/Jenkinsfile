@@ -1,0 +1,33 @@
+// ProAnaly safety gate for Jenkins (declarative pipeline).
+// Needs the Warnings Next Generation plugin for SARIF and HTML Publisher for the report.
+pipeline {
+  agent any
+  environment { PROANALY = "${WORKSPACE}/tools/ProAnaly" }   // where ProAnaly is checked out
+  stages {
+    stage('ProAnaly') {
+      steps {
+        sh '''
+          python3 -m pip install --user libclang
+          PYTHONPATH="$PROANALY" python3 -m proanaly analyze . -p tricore -o proanaly-out \
+            --baseline proanaly-baseline/baseline.json --fail-on-new high \
+            --history proanaly-baseline/history.json --label "${GIT_COMMIT:0:8}"
+        '''
+      }
+      post {
+        always {
+          recordIssues(tools: [sarif(pattern: 'proanaly-out/proanaly.sarif', id: 'proanaly', name: 'ProAnaly')])
+          publishHTML(target: [reportDir: 'proanaly-out', reportFiles: 'proanaly_report.html',
+                               reportName: 'ProAnaly report', keepAll: true, allowMissing: true])
+          archiveArtifacts artifacts: 'proanaly-out/**', allowEmptyArchive: true
+        }
+      }
+    }
+    stage('Update baseline') {
+      when { branch 'main' }
+      steps {
+        sh 'PYTHONPATH="$PROANALY" python3 -m proanaly analyze . -p tricore --save-baseline proanaly-baseline/baseline.json'
+        archiveArtifacts artifacts: 'proanaly-baseline/**'
+      }
+    }
+  }
+}

@@ -22,8 +22,9 @@ class RuleInfo:
 
 RULES: dict[str, RuleInfo] = {}
 
-GROUPS = {"MEM": "Memory safety", "LOOP": "Loops and counters", "INT": "Integer arithmetic",
-          "SHR": "Shared data and interrupts", "STR": "Structure and resources"}
+GROUPS = {"MEM": "Memory safety", "PTR": "Pointers and heap", "LOOP": "Loops and counters",
+          "INT": "Integer arithmetic", "SHR": "Shared data, interrupts and tasks", "TIM": "Timing",
+          "STR": "Structure and resources", "ARX": "AUTOSAR interfaces", "MSR": "MISRA C:2012 guidelines"}
 
 
 def rule(rule_id: str, title: str, severity: str, refs: dict[str, str], description: str = ""):
@@ -44,6 +45,12 @@ class Context:
         self._isr_reach: Optional[set[str]] = None
 
     # source text ---------------------------------------------------------------------------------------------
+    def raw_line(self, file: str, line: int):
+        """The source line exactly as written (with indentation), or None."""
+        self.line_text(file, line)
+        lines = self._lines.get(file, [])
+        return lines[line - 1] if 0 < line <= len(lines) else None
+
     def line_text(self, file: str, line: int) -> str:
         if file not in self._lines:
             try:
@@ -108,6 +115,8 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
             findings.append(Finding(rule=r.id, severity="Info", confidence="Low", title=r.title,
                                     message=f"Rule could not run: {exc!r}", fix="Report this to the tool owner.",
                                     file="", line=0))
+    from .fixes import attach
+    attach(ctx, findings)
     # files that did not parse cleanly give less certain results
     for f in findings:
         fi = model.files.get(f.file)
@@ -126,6 +135,8 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
             f.suppress_reason = suppressions[f.key]
     model.findings = findings
     model.recommendations = build_recommendations(model, profile)
+    from ..compliance import build as build_compliance
+    model.meta["compliance"] = build_compliance(model)
     model.analyzed = True
     if progress:
         progress(len(enabled), len(enabled), "done")

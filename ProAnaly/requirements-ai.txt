@@ -1,0 +1,2 @@
+# optional: AI review of findings with Claude
+anthropic>=1.0

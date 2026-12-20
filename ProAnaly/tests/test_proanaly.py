@@ -49,7 +49,7 @@ def found(m, rule, file, line):
 # ---- model ---------------------------------------------------------------------------------------------------
 def test_parses_without_errors(demo):
     assert demo.summary()["parse_errors"] == 0
-    assert demo.summary()["functions"] == 15
+    assert demo.summary()["functions"] == 16
 
 
 def test_storage_classes(demo):
@@ -98,6 +98,7 @@ PLANTED = [
     ("LOOP-01", "sensor.c", 62), ("LOOP-02", "diag.c", 67), ("LOOP-03", "diag.c", 56), ("LOOP-04", "diag.c", 72),
     ("LOOP-06", "sensor.c", 68), ("INT-01", "sensor.c", 81), ("INT-02", "sensor.c", 77), ("INT-03", "sensor.c", 36),
     ("STR-01", "diag.c", 25), ("STR-04", "diag.c", 87), ("STR-04", "diag.c", 98),
+    ("ARX-01", "swc_speed.c", 20), ("ARX-02", "swc_speed.c", 22), ("ARX-03", "SpeedMonitor.arxml", 56),
 ]
 
 
@@ -124,7 +125,9 @@ def test_clean_code_is_quiet(clean):
 
 
 def test_all_rules_registered():
-    assert len(RULES) == 24
+    assert len(RULES) == 54
+    groups = {r.group for r in RULES.values()}
+    assert groups == {"MEM", "PTR", "LOOP", "INT", "SHR", "TIM", "STR", "ARX", "MSR"}
 
 
 # ---- outputs -------------------------------------------------------------------------------------------------

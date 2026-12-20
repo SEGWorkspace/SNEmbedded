@@ -26,6 +26,21 @@ class Profile:
     critical_enter: list[str] = field(default_factory=lambda: ["__disable_irq", "SuspendAllInterrupts",
                                                                "DisableAllInterrupts", "SchM_Enter_*"])
     complexity_threshold: int = 15
+    # timing hints (TIM rules): a rough cost model, not a WCET tool
+    cpu_mhz: float = 100.0
+    cycles_per_statement: float = 4.0
+    isr_budget_us: float = 50.0        # longest acceptable ISR run time, 0 = not checked
+    task_budget_us: float = 0.0        # longest acceptable run of one task activation, 0 = not checked
+    # RTOS / multicore: lock functions that protect data between tasks or cores
+    lock_enter: list[str] = field(default_factory=lambda: ["GetSpinlock", "TryToGetSpinlock", "GetResource",
+                                                           "xSemaphoreTake*", "osMutexAcquire", "pthread_mutex_lock",
+                                                           "Spinlock_Lock*", "vTaskSuspendAll"])
+    lock_exit: list[str] = field(default_factory=lambda: ["ReleaseSpinlock", "ReleaseResource", "xSemaphoreGive*",
+                                                          "osMutexRelease", "pthread_mutex_unlock", "Spinlock_Unlock*",
+                                                          "xTaskResumeAll", "ResumeAllInterrupts", "EnableAllInterrupts",
+                                                          "ResumeOSInterrupts", "__enable_irq", "SchM_Exit_*",
+                                                          "ExitCritical*", "taskEXIT_CRITICAL*", "portEXIT_CRITICAL*"])
+    ai_model: str = "claude-opus-5-5"
     disabled_rules: list[str] = field(default_factory=list)
     extra_args: list[str] = field(default_factory=list)
     note: str = ""
@@ -36,6 +51,12 @@ class Profile:
 
     def is_critical_enter(self, func_name: str) -> bool:
         return any(fnmatch.fnmatchcase(func_name, p) for p in self.critical_enter)
+
+    def is_lock_enter(self, func_name: str) -> bool:
+        return self.is_critical_enter(func_name) or any(fnmatch.fnmatchcase(func_name, p) for p in self.lock_enter)
+
+    def is_lock_exit(self, func_name: str) -> bool:
+        return any(fnmatch.fnmatchcase(func_name, p) for p in self.lock_exit)
 
     def rule_enabled(self, rule_id: str) -> bool:
         return rule_id not in self.disabled_rules
