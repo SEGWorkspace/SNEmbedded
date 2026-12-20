@@ -101,6 +101,10 @@ class Function:
     recursive: bool = False
     in_header: bool = False
     returns: int = 0
+    gotos: int = 0
+    max_nesting: int = 0
+    requirements: list[str] = field(default_factory=list)
+    asil: str = ""
     flat_statements: int = 0          # statements outside any loop
     code_size: Optional[int] = None   # bytes of machine code, from the .elf / .map when given
     cost: Optional[float] = None      # estimated worst-case statements executed (timing hints)
@@ -158,6 +162,7 @@ class Loop:
     counter_written_in_body: list[int] = field(default_factory=list)   # lines
     cond_text: str = ""
     body_statements: int = 0         # statements directly in this loop (not in nested loops)
+    bound_checked: bool = False      # the bound variable was range-checked before the loop
 
     def counter_range(self) -> Optional[tuple[int, int]]:
         """Values the counter takes inside the body, when they can be worked out."""

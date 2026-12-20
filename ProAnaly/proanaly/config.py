@@ -40,6 +40,22 @@ class Profile:
                                                           "xTaskResumeAll", "ResumeAllInterrupts", "EnableAllInterrupts",
                                                           "ResumeOSInterrupts", "__enable_irq", "SchM_Exit_*",
                                                           "ExitCritical*", "taskEXIT_CRITICAL*", "portEXIT_CRITICAL*"])
+    # security (SEC rules): functions whose parameters carry untrusted data, and calls that return it
+    taint_entries: list[str] = field(default_factory=lambda: ["*_RxIndication*", "*RxIndication", "Dcm_*Request*",
+                                                              "*_Callout", "*_RxCallout", "*_CopyRxData",
+                                                              "*_StartOfReception", "*_TpRxIndication",
+                                                              "*_ReceiveFrame", "*_OnFrame*"])
+    taint_sources: list[str] = field(default_factory=lambda: ["Com_ReceiveSignal", "Com_ReceiveSignalGroup",
+                                                              "Can_Read*", "CanIf_ReadRxPduData", "recv", "recvfrom",
+                                                              "read", "fread", "fgets", "SoAd_*Read*", "Uart_Read*",
+                                                              "Spi_ReadIB", "Lin_GetStatus", "Eth_Receive*",
+                                                              "Rte_Read_*", "Rte_Receive_*"])
+    # traceability (TRC rules): pattern of requirement ids in comments
+    req_pattern: str = r"\b(?:REQ|SWR|SRS|SYS|SWS|SRD)[-_][A-Za-z0-9_.-]*[0-9]"
+    # HIS metric limits (HIS-01)
+    his_limits: dict = field(default_factory=lambda: {"STCYC": 10, "CALLING": 5, "CALLS": 7, "PARAM": 5,
+                                                      "STMT": 50, "LEVEL": 4, "RETURN": 1, "GOTO": 0,
+                                                      "COMF": 0.2})
     ai_model: str = "claude-opus-5-5"
     disabled_rules: list[str] = field(default_factory=list)
     extra_args: list[str] = field(default_factory=list)
@@ -57,6 +73,12 @@ class Profile:
 
     def is_lock_exit(self, func_name: str) -> bool:
         return any(fnmatch.fnmatchcase(func_name, p) for p in self.lock_exit)
+
+    def is_taint_entry(self, func_name: str) -> bool:
+        return any(fnmatch.fnmatchcase(func_name, p) for p in self.taint_entries)
+
+    def is_taint_source(self, func_name: str) -> bool:
+        return any(fnmatch.fnmatchcase(func_name, p) for p in self.taint_sources)
 
     def rule_enabled(self, rule_id: str) -> bool:
         return rule_id not in self.disabled_rules

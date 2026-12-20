@@ -18,7 +18,8 @@
 
   /* ---------- tabs ---------- */
   const PAGES = [["overview", "Overview"], ["findings", "Analysis"], ["memory", "Memory"], ["relations", "Relations"],
-    ["symbols", "Symbols"], ["system", "Tasks & timing"], ["compliance", "Compliance"], ["recommendations", "Safety measures"]];
+    ["symbols", "Symbols"], ["system", "Tasks & timing"], ["architecture", "ASIL & trace"], ["quality", "Metrics"], ["impact", "Change impact"],
+    ["code", "Code"], ["compliance", "Compliance"], ["recommendations", "Safety measures"]];
   const rendered = {};
   function show(id) {
     document.querySelectorAll("section.page").forEach(s => s.classList.toggle("active", s.id === "page-" + id));
@@ -235,7 +236,7 @@
         <div class="head">${badge(f.severity)}<span class="chip black">${esc(f.rule)}</span><span class="t">${esc(f.title)}</span>
         <span class="chip">${esc(f.confidence)} confidence</span>${f.suppressed ? '<span class="chip">suppressed</span>' : ""}${f.status === "new" ? '<span class="chip red">new</span>' : ""}${f.ai && f.ai.verdict ? `<span class="chip ${AIV[f.ai.verdict][1]}">${esc(AIV[f.ai.verdict][0])}</span>` : ""}${f.patch && f.patch.file ? '<span class="chip">fix preview</span>' : ""}
         <span class="loc">${esc(f.file)}:${f.line}${f.function ? " · " + esc(f.function) : ""}</span></div>
-        <div class="body"><div class="msg">${esc(f.message)}</div>${codeBlock(f.file, f.line)}
+        <div class="body"><div class="msg">${esc(f.message)}</div>${codeBlock(f.file, f.line)}${D.sources[f.file] && !PRINT ? `<div class="small"><span class="linkish" data-code="${esc(f.file)}" data-code-line="${f.line}">Open in code view</span></div>` : ""}
         <div class="fix"><b>Fix:</b> ${esc(f.fix)}</div>${diffBlock(f.patch)}${aiBlock(f.ai)}${refs}${f.suppressed ? `<div class="small muted">Suppressed: ${esc(f.suppress_reason)}</div>` : ""}</div></div>`);
     });
     $("#f-list").innerHTML = out.join("") || '<div class="empty">No findings match the filter.</div>';
@@ -566,6 +567,240 @@
     $("#page-recommendations").innerHTML = h;
   }
 
-  const RENDER = { overview: renderOverview, findings: renderFindings, memory: renderMemory, relations: renderRelations, symbols: renderSymbols, system: renderSystem, compliance: renderCompliance, recommendations: renderRecs };
+/* ---------- ASIL, freedom from interference and traceability ---------- */
+  const LVORDER = ["D", "C", "B", "A", "QM"];
+  const LVCOL = { D: "#C8102E", C: "#8B0A1F", B: "#111111", A: "#4B5563", QM: "#9CA3AF" };
+  const lvName = l => l === "QM" ? "QM" : "ASIL " + l;
+  const fnLink = i => i >= 0 && F[i] ? `<span class="linkish" data-fnname="${esc(F[i].name)}">${esc(F[i].name)}</span>` : "?";
+  function countRules(prefix) { return D.findings.filter(f => !f.suppressed && f.rule.startsWith(prefix)).length; }
+  function bindLinks(root) {
+    root.querySelectorAll("[data-fnname]").forEach(el => el.onclick = () => window.proanalyShowFn(el.dataset.fnname.replace(/ \(.*\)$/, "")));
+    root.querySelectorAll("[data-varname]").forEach(el => el.onclick = () => window.proanalyShowVar(el.dataset.varname));
+    root.querySelectorAll("[data-code]").forEach(el => el.onclick = () => window.proanalyCode(el.dataset.code, +el.dataset.codeLine || 1));
+    root.querySelectorAll("[data-finding]").forEach(el => el.onclick = () => window.proanalyOpenFinding(+el.dataset.finding));
+  }
+  function asilDiagram(A) {
+    const levels = LVORDER.filter(l => A.levels[l]);
+    if (levels.length < 2 && !A.calls.length) return "";
+    const involved = {};
+    A.calls.forEach(c => { involved[c.from] = 1; involved[c.to] = 1; });
+    const cols = levels.map(l => Object.keys(A.fn_asil).filter(i => A.fn_asil[i] === l && (involved[i] || F[i].entry || F[i].isr)).slice(0, 14).map(Number));
+    const cw = 210, bw = 170, bh = 26, gap = 10, top = 40;
+    const H = top + Math.max(1, ...cols.map(c => c.length)) * (bh + gap) + 60, W = levels.length * cw + 20;
+    const pos = {};
+    let nodes = "";
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="Calls across ASIL levels"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#4B5563"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#C8102E"/></marker></defs>`;
+    levels.forEach((l, ci) => {
+      const x = 10 + ci * cw;
+      s += `<rect x="${x}" y="4" width="${cw - 20}" height="${H - 8}" rx="8" fill="${ci % 2 ? "#FAFAFA" : "#F3F4F6"}" stroke="#E5E7EB"/><text x="${x + (cw - 20) / 2}" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="${LVCOL[l]}">${lvName(l)}</text>`;
+      cols[ci].forEach((fi, ri) => {
+        const y = top + ri * (bh + gap), bx = x + (cw - 20 - bw) / 2;
+        pos[fi] = { x: bx, y, l: ci };
+        nodes += `<g class="node" data-fnname="${esc(F[fi].name)}" style="cursor:pointer"><rect x="${bx}" y="${y}" width="${bw}" height="${bh}" rx="5" fill="#fff" stroke="${LVCOL[l]}"/><text x="${bx + bw / 2}" y="${y + 17}" text-anchor="middle" font-size="11.5">${esc(F[fi].name.length > 24 ? F[fi].name.slice(0, 23) + "…" : F[fi].name)}</text></g>`;
+      });
+    });
+    A.calls.forEach(c => {
+      const a = pos[c.from], b = pos[c.to];
+      if (!a || !b) return;
+      const down = LVORDER.indexOf(A.fn_asil[c.from]) < LVORDER.indexOf(A.fn_asil[c.to]);
+      let d;
+      if (Math.abs(a.l - b.l) > 1) {
+        const x1 = a.x + bw / 2, x2 = b.x + bw / 2, yb = H - 14;
+        d = `M${x1},${a.y + bh} C${x1},${yb} ${x2},${yb} ${x2},${b.y + bh}`;
+      } else {
+        const x1 = a.l < b.l ? a.x + bw : a.x, x2 = a.l < b.l ? b.x : b.x + bw;
+        d = `M${x1},${a.y + bh / 2} C${(x1 + x2) / 2},${a.y + bh / 2} ${(x1 + x2) / 2},${b.y + bh / 2} ${x2},${b.y + bh / 2}`;
+      }
+      s += `<path d="${d}" fill="none" stroke="${down ? "#C8102E" : "#4B5563"}" stroke-width="${down ? 2 : 1.2}" ${down ? "" : 'stroke-dasharray="4 3"'} marker-end="url(#${down ? "ahr" : "ah"})"><title>${esc(F[c.from].name)} → ${esc(F[c.to].name)}</title></path>`;
+    });
+    return s + nodes + "</svg>";
+  }
+  function renderArchitecture() {
+    const S = D.safety || {}, el = $("#page-architecture");
+    let h = "<h2>ASIL, freedom from interference and traceability</h2>";
+    if (!S.asil && !S.trace && !S.bus && !S.taint) {
+      el.innerHTML = h + '<div class="empty">No ASIL allocation, requirements, CAN database or SVD file found.<br>Add <b>proanaly_asil.json</b> or <b>@asil D</b> comments, a linker script (<b>*.ld</b>), <b>requirements.csv</b>, <b>*.dbc</b> or <b>*.svd</b> to the project and analyze again.</div>';
+      return;
+    }
+    h += '<div class="tiles">' + tile("Interference (FFI)", countRules("FFI-"), "lower ASIL writing or called by higher", countRules("FFI-") > 0) +
+      tile("Untrusted input (SEC)", countRules("SEC-"), `${S.taint ? S.taint.variables : 0} variables carry bus data`, countRules("SEC-") > 0) +
+      tile("CAN / registers", countRules("CAN-") + countRules("SVD-"), S.bus ? `${S.bus.messages.length} CAN messages · ${S.bus.peripherals.length} peripherals` : "no DBC / SVD", countRules("CAN-") + countRules("SVD-") > 0) +
+      tile("Traceability", S.trace ? S.trace.requirements.length : 0, S.trace ? `${S.trace.tags} tags · ${countRules("TRC-")} gaps` : "no requirement ids", countRules("TRC-") > 0) + "</div>";
+    if (S.asil) {
+      const A = S.asil;
+      h += `<h3>ASIL allocation</h3><p class="small muted">From ${esc(A.config || "@asil comments")}${A.ld ? " · memory regions from " + esc(A.ld) : ""}${A.default ? " · default " + esc(lvName(A.default)) : ""}.</p>`;
+      h += '<div class="tiles">' + LVORDER.filter(l => A.levels[l]).map(l => { const x = A.levels[l]; return `<div class="tile" style="border-top:4px solid ${LVCOL[l]}"><div class="k">${lvName(l)}</div><div class="v">${x.functions}</div><div class="s">functions · ${x.variables} variables · ${fmtB(x.bytes)} RAM · ${x.files.length} files</div></div>`; }).join("") + "</div>";
+      const dia = asilDiagram(A);
+      if (dia) h += `<div class="card"><b>Calls across ASIL levels</b> <span class="legend" style="display:inline-flex"><span><i style="background:#C8102E"></i>higher ASIL calls lower (interference risk)</span><span><i style="background:#4B5563"></i>lower calls higher (normal service use)</span></span><div class="graph-wrap" style="margin-top:8px">${dia}</div></div>`;
+      if (A.regions.length) {
+        const used = {};
+        Object.entries(A.partitions).forEach(([l, r]) => { used[r] = (used[r] || 0) + ((A.levels[l] || {}).bytes || 0); });
+        h += '<h3>Memory partitions</h3><table><thead><tr><th>Region</th><th>Start</th><th class="num">Size</th><th>ASIL</th><th>Used by that ASIL (est.)</th></tr></thead><tbody>' +
+          A.regions.map(r => { const lv = Object.keys(A.partitions).filter(k => A.partitions[k] === r.name); const u = used[r.name] || 0; const pct = r.length ? Math.min(100, u / r.length * 100) : 0;
+            return `<tr><td class="mono">${esc(r.name)}</td><td class="mono">0x${r.origin.toString(16).toUpperCase().padStart(8, "0")}</td><td class="num">${fmtB(r.length)}</td><td>${lv.map(l => `<span class="chip" style="border-color:${LVCOL[l]}">${lvName(l)}</span>`).join("")}</td><td style="min-width:180px">${lv.length ? `<div class="bar-track"><div class="bar-fill${u > r.length ? " over" : ""}" style="width:${pct.toFixed(1)}%"></div></div><span class="small muted">${fmtB(u)}</span>` : ""}</td></tr>`; }).join("") + "</tbody></table>";
+      }
+    }
+    if (S.taint && S.taint.items.length) {
+      h += `<h3>Untrusted data (ISO/SAE 21434)</h3><p class="small muted">Variables that can hold bytes received from a bus or a diagnostic tester. Every use as an index, copy length or loop bound needs a range check.</p><div class="scroll" style="max-height:320px"><table><thead><tr><th>Variable</th><th>Function</th><th>Comes from</th><th>Path</th></tr></thead><tbody>` +
+        S.taint.items.map(t => `<tr><td class="mono">${esc(t.var)}</td><td>${t.function ? `<span class="linkish" data-fnname="${esc(t.function)}">${esc(t.function)}</span>` : "file scope"}</td><td class="small">${esc(t.origin)}</td><td class="small muted">${esc((t.via || []).filter((v, i, a) => v && v !== a[i - 1]).join(" → "))}</td></tr>`).join("") + "</tbody></table></div>";
+    }
+    if (S.trace) {
+      const T = S.trace;
+      h += `<h3>Requirements traceability</h3><p class="small muted">${T.file ? "Requirement list: " + esc(T.file) + " · " : ""}${T.requirements.length} requirements · ${T.untraced.length} functions without a requirement id.</p>`;
+      h += '<div class="scroll" style="max-height:420px"><table id="trc-tbl"><thead><tr><th>Requirement</th><th>Title</th><th>ASIL</th><th>Implemented in</th><th>Status</th><th class="num">Open findings</th></tr></thead><tbody>' +
+        T.requirements.map(r => { const below = r.asil && r.fn_asil.some(l => LVORDER.indexOf(l) > LVORDER.indexOf((r.asil || "").toUpperCase()));
+          const st = !r.files.length ? '<span class="chip red">No code</span>' : below ? '<span class="chip red">Below ASIL</span>' : !r.listed && T.file ? '<span class="chip">Not in list</span>' : '<span class="chip black">Implemented</span>';
+          return `<tr><td class="mono">${esc(r.id)}</td><td>${esc(r.title || "")}</td><td>${esc(r.asil || "")}</td><td>${r.functions.map(fnLink).join(", ") || `<span class="small muted">${esc(r.files.join(", "))}</span>`}</td><td>${st}</td><td class="num">${r.findings}</td></tr>`; }).join("") + "</tbody></table></div>";
+    }
+    if (S.bus) {
+      const B = S.bus;
+      if (B.messages.length) h += `<h3>CAN database</h3><p class="small muted">${esc(B.dbc.join(", "))}</p><div class="scroll" style="max-height:320px"><table><thead><tr><th>Message</th><th class="num">ID</th><th class="num">DLC</th><th>Sender</th><th>Signals</th></tr></thead><tbody>` +
+        B.messages.map(m => `<tr><td class="mono">${esc(m.name)}</td><td class="num">0x${m.id.toString(16).toUpperCase()}</td><td class="num">${m.dlc}</td><td>${esc(m.sender)}</td><td class="small">${m.signals.map(g => `${esc(g.name)} <span class="muted">${g.length} bit${g.signed ? " signed" : ""}${g.unit ? " " + esc(g.unit) : ""}</span>`).join(" · ")}</td></tr>`).join("") + "</tbody></table></div>";
+      if (B.svd) h += `<h3>Peripheral registers</h3><p class="small muted">${esc(B.device)} from ${esc(B.svd)} · ${B.peripherals.length} peripherals · ${B.reg_accesses} register accesses checked in the code.</p>`;
+    }
+    el.innerHTML = h;
+    bindLinks(el);
+    if ($("#trc-tbl")) sortable($("#trc-tbl"));
+  }
+
+  /* ---------- HIS metrics, duplicates and struct layout ---------- */
+  const HISK = ["STCYC", "CALLING", "CALLS", "PARAM", "STMT", "LEVEL", "RETURN", "GOTO"];
+  function radar(vals, lim, title) {
+    const R = 120, cx = 170, cy = 150, n = HISK.length;
+    const pt = (i, r) => [cx + r * Math.sin(2 * Math.PI * i / n), cy - r * Math.cos(2 * Math.PI * i / n)];
+    const norm = k => { const l = lim[k] || 1; return Math.min(2, (vals[k] || 0) / (l || 1)); };
+    let s = `<svg viewBox="0 0 340 300" width="340" role="img" aria-label="${esc(title)}">`;
+    [0.5, 1, 1.5, 2].forEach(f => { s += `<polygon points="${HISK.map((k, i) => pt(i, R * f / 2).join(",")).join(" ")}" fill="none" stroke="${f === 1 ? "#C8102E" : "#E5E7EB"}" ${f === 1 ? 'stroke-dasharray="4 3"' : ""}/>`; });
+    HISK.forEach((k, i) => { const [x, y] = pt(i, R + 16); const [lx, ly] = pt(i, R); s += `<line x1="${cx}" y1="${cy}" x2="${lx}" y2="${ly}" stroke="#E5E7EB"/><text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" fill="${(vals[k] || 0) > lim[k] ? "#C8102E" : "#4B5563"}" font-weight="${(vals[k] || 0) > lim[k] ? 700 : 400}">${k} ${vals[k] ?? 0}</text>`; });
+    s += `<polygon points="${HISK.map((k, i) => pt(i, R * norm(k) / 2).join(",")).join(" ")}" fill="rgba(17,17,17,.12)" stroke="#111" stroke-width="1.5"/>`;
+    return s + "</svg>";
+  }
+  function layoutBar(st) {
+    const W = 640, size = Math.max(1, st.size), sc = W / size;
+    let s = `<svg viewBox="0 0 ${W + 2} 34" width="100%" style="max-width:${W + 2}px" role="img" aria-label="Layout of ${esc(st.name || st.type)}">`;
+    (st.fields || []).forEach((f, i) => {
+      const off = (f.offset_bits || 0) / 8, w = f.bitfield ? Math.max(1, (f.bits || 1) / 8) : (f.size || 0);
+      s += `<rect x="${1 + off * sc}" y="2" width="${Math.max(1, w * sc - 1)}" height="22" fill="${i % 2 ? "#4B5563" : "#111"}"><title>${esc(f.name)}: offset ${off}, ${w} B (${esc(f.type)})</title></rect>`;
+      if (w * sc > 40) s += `<text x="${1 + off * sc + 4}" y="17" font-size="10.5" fill="#fff">${esc(f.name.length > w * sc / 7 ? f.name.slice(0, Math.floor(w * sc / 7)) : f.name)}</text>`;
+    });
+    (st.holes || []).forEach(hl => { s += `<rect x="${1 + hl.offset * sc}" y="2" width="${Math.max(1, hl.bytes * sc - 1)}" height="22" fill="#FDE8EB" stroke="#C8102E" stroke-dasharray="3 2"><title>${hl.bytes} B padding ${esc(hl.after)}</title></rect>`; });
+    s += `<text x="1" y="33" font-size="10" fill="#6B7280">0</text><text x="${W}" y="33" font-size="10" fill="#6B7280" text-anchor="end">${st.size} B</text>`;
+    return s + "</svg>";
+  }
+  function renderQuality() {
+    const Q = D.quality, el = $("#page-quality");
+    let h = "<h2>HIS metrics, duplicate code and struct layout</h2>";
+    if (!Q) { el.innerHTML = h + '<div class="empty">Press <b>Analyze</b> to compute the metrics.</div>'; return; }
+    const over = Q.functions.filter(f => f.over.length);
+    h += '<div class="tiles">' + tile("Functions over a limit", over.length, `of ${Q.functions.length} functions`, over.length > 0) +
+      tile("Duplicate blocks", Q.duplicates.length, Q.duplicates.length ? `${Q.duplicates.reduce((a, d) => a + d.lines, 0)} lines` : "none found", Q.duplicates.length > 0) +
+      tile("Unreachable code", countRules("STR-07"), "statements after return / break", countRules("STR-07") > 0) +
+      tile("Padding saving", fmtB(Q.layouts.reduce((a, s) => a + (s.saving || 0), 0)), `${Q.layouts.filter(s => s.best).length} structs can be reordered`) + "</div>";
+    const sorted = Q.functions.slice().sort((a, b) => b.over.length - a.over.length || b.values.STCYC - a.values.STCYC);
+    h += `<div class="grid2"><div class="card"><b>Metric profile</b> <select id="his-sel">${sorted.map((f, i) => `<option value="${i}">${esc(f.name)}${f.over.length ? " (" + f.over.length + " over)" : ""}</option>`).join("")}</select><div id="his-radar"></div><div class="small muted">The dashed red ring is the HIS limit; points outside it break the limit.</div></div>`;
+    h += `<div class="card"><b>HIS limits used</b><div class="kv" style="margin-top:8px">${Object.entries(Q.limits).map(([k, v]) => `<div>${k}</div><div>${k === "COMF" ? "≥ " : "≤ "}${v}</div>`).join("")}</div></div></div>`;
+    h += '<h3>Functions</h3><div class="scroll" style="max-height:420px"><table id="his-tbl"><thead><tr><th>Function</th><th>File</th>' + HISK.map(k => `<th class="num">${k}</th>`).join("") + "</tr></thead><tbody>" +
+      sorted.map(f => `<tr><td>${fnLink(f.fn)}</td><td class="small">${esc(f.file)}:${f.line}</td>${HISK.map(k => `<td class="num" style="${f.values[k] > Q.limits[k] ? "color:#C8102E;font-weight:700;background:#FDE8EB" : ""}">${f.values[k]}</td>`).join("")}</tr>`).join("") + "</tbody></table></div>";
+    h += '<h3>Comment density per file</h3><table><thead><tr><th>File</th><th class="num">Comment lines</th><th class="num">Code lines</th><th class="num">COMF</th></tr></thead><tbody>' +
+      Q.files.map(f => `<tr><td>${esc(f.file)}</td><td class="num">${f.comment_lines}</td><td class="num">${f.code_lines}</td><td class="num" style="${f.low ? "color:#C8102E;font-weight:700" : ""}">${f.COMF}</td></tr>`).join("") + "</tbody></table>";
+    h += "<h3>Duplicate code</h3>" + (Q.duplicates.length ? '<table><thead><tr><th>Function</th><th>Same lines as</th><th class="num">Lines</th></tr></thead><tbody>' +
+      Q.duplicates.map(d => `<tr><td>${fnLink(d.b)} <span class="small muted">${esc(d.b_file)}:${d.b_line}</span></td><td>${fnLink(d.a)} <span class="small muted">${esc(d.a_file)}:${d.a_line}</span></td><td class="num">${d.lines}</td></tr>`).join("") + "</tbody></table>" : '<div class="empty">No duplicated blocks of 5 or more lines.</div>');
+    h += '<h3>Struct layout</h3><div class="legend"><span><i style="background:#111"></i>field</span><span><i style="background:#FDE8EB;border:1px dashed #C8102E"></i>padding</span></div>';
+    const lays = Q.layouts.slice().sort((a, b) => (b.saving || 0) - (a.saving || 0) || b.padding - a.padding);
+    h += lays.length ? lays.map(st => `<div class="card"><b class="mono">${esc(st.name || st.type)}</b> <span class="small muted">${esc(st.kind)} · ${st.size} B · align ${st.align}${st.packed ? " · packed" : ""} · ${esc(st.file)}:${st.line}${st.instances ? ` · ${st.instances} instance(s)` : ""}</span>${st.padding ? ` <span class="chip red">${st.padding} B padding</span>` : ""}<div style="margin-top:8px">${layoutBar(st)}</div>${st.best ? `<div class="small" style="margin-top:6px"><b>Better order:</b> <span class="mono">${st.best.order.map(esc).join(", ")}</span> → ${st.best.size} B${st.saving ? `, saves ${fmtB(st.saving)} in total` : ""}. Check that the layout is not fixed by a protocol or NvM block.</div>` : ""}${st.packed ? '<div class="small muted">Packed: fields may be unaligned, which is slow or faults on some CPUs.</div>' : ""}</div>`).join("") : '<div class="empty">No structs found.</div>';
+    el.innerHTML = h;
+    const draw = () => { const f = sorted[+$("#his-sel").value]; $("#his-radar").innerHTML = f ? radar(f.values, Q.limits, f.name) : ""; };
+    if (sorted.length) { $("#his-sel").onchange = draw; draw(); }
+    sortable($("#his-tbl"));
+    bindLinks(el);
+  }
+
+  /* ---------- change impact ---------- */
+  function renderImpact() {
+    const I = D.impact, el = $("#page-impact");
+    let h = "<h2>Change impact</h2>";
+    if (!I) {
+      el.innerHTML = h + (D.impact_error ? `<div class="empty" style="color:#C8102E">Change impact failed: ${esc(D.impact_error)}</div>` : "") + '<div class="empty">No base version given. Run <b>proanaly analyze . --impact-base HEAD~1</b> (a Git revision or a folder), or choose a base version on the Project page of the desktop app.</div>';
+      return;
+    }
+    const Fn = I.functions, Vr = I.variables;
+    h += `<p class="lead">Compared with ${esc(I.base)}. ${esc(I.summary)}.</p>`;
+    h += '<div class="tiles">' + tile("Changed functions", Fn.changed.length, `${Fn.added.length} added · ${Fn.removed.length} removed`, Fn.changed.length > 0) +
+      tile("Affected functions", I.affected, `${I.callers.length} callers · ${I.data_readers.length} data readers`) +
+      tile("Tasks / ISRs to re-test", I.contexts.length, I.contexts.map(c => c.name).slice(0, 4).join(", ")) +
+      tile("Changed data", Vr.changed.length + Vr.added.length, `${Vr.removed.length} removed`) +
+      tile("New findings", I.findings.introduced.length, `${I.findings.fixed.length} fixed`, I.findings.introduced.length > 0) + "</div>";
+    const row = (f, extra) => `<tr><td>${f.name ? `<span class="linkish" data-fnname="${esc(f.name)}">${esc(f.name)}</span>` : ""}</td><td class="small">${esc(f.file)}:${f.line}</td><td>${f.asil ? `<span class="chip">${esc(lvName(f.asil))}</span>` : ""}</td><td class="small">${extra || ""}</td></tr>`;
+    h += '<div class="grid2"><div><h3>Changed code</h3><table><thead><tr><th>Function</th><th>Where</th><th>ASIL</th><th>Change</th></tr></thead><tbody>' +
+      Fn.changed.map(f => row(f, '<span class="chip red">changed</span>')).join("") + Fn.added.map(f => row(f, '<span class="chip black">added</span>')).join("") + Fn.removed.map(f => row(f, '<span class="chip">removed</span>')).join("") +
+      Vr.changed.concat(Vr.added).map(v => `<tr><td class="mono">${esc(v.name)}</td><td class="small">${esc(v.file)}:${v.line}</td><td></td><td class="small">data: ${esc(v.type)}</td></tr>`).join("") + "</tbody></table></div>";
+    h += '<div><h3>Affected by the change</h3><table><thead><tr><th>Function</th><th>Where</th><th>ASIL</th><th>Why</th></tr></thead><tbody>' +
+      I.callers.map(f => row(f, `calls changed code (${f.depth} level${f.depth > 1 ? "s" : ""} up)`)).join("") +
+      I.data_readers.map(f => row(f, "reads " + f.via.map(esc).join(", "))).join("") + "</tbody></table></div></div>";
+    if (I.contexts.length) h += '<h3>Tasks and interrupts to re-test</h3>' + I.contexts.map(c => `<div class="rec"><h4><span class="chip ${c.kind === "isr" ? "red" : "black"}">${c.kind.toUpperCase()}</span> ${esc(c.name)}</h4><div class="small">${c.functions.map(n => `<span class="linkish" data-fnname="${esc(n)}">${esc(n)}</span>`).join(", ")}</div></div>`).join("");
+    const flist = (lst) => lst.length ? "<table>" + lst.map(f => `<tr><td>${badge(f.severity)}</td><td class="mono">${esc(f.rule)}</td><td class="small">${esc(f.file)}:${f.line}</td><td class="small">${esc(f.message)}</td></tr>`).join("") + "</table>" : '<div class="small muted">None.</div>';
+    h += "<h3>New findings in the changed code</h3>" + flist(I.findings.introduced) + "<h3>Fixed since the base version</h3>" + flist(I.findings.fixed);
+    el.innerHTML = h;
+    bindLinks(el);
+  }
+
+  /* ---------- code view ---------- */
+  const KNOWN = {};
+  F.forEach(f => { if (f.defined) KNOWN[f.name.replace(/ \(.*\)$/, "")] = "f"; });
+  V.forEach(v => { if (v.storage === "global" || v.storage === "file_static" || v.storage === "extern") KNOWN[v.name] = KNOWN[v.name] || "v"; });
+  const KW = new Set("if else for while do switch case default break continue return goto sizeof typedef struct union enum static const volatile extern void inline register".split(" "));
+  function codeLine(text) {
+    let out = "", inComment = false;
+    const parts = String(text).split(/(\/\/.*$|\/\*|\*\/|[A-Za-z_]\w*)/);
+    parts.forEach(p => {
+      if (p === undefined || p === "") return;
+      if (inComment) { out += `<span class="cm">${esc(p)}</span>`; if (p === "*/") inComment = false; return; }
+      if (p.startsWith("//")) { out += `<span class="cm">${esc(p)}</span>`; return; }
+      if (p === "/*") { inComment = true; out += `<span class="cm">${esc(p)}</span>`; return; }
+      if (/^[A-Za-z_]\w*$/.test(p)) {
+        if (KW.has(p)) out += `<b>${p}</b>`;
+        else if (KNOWN[p] === "f") out += `<span class="linkish" data-fnname="${esc(p)}" title="Show callers and callees">${esc(p)}</span>`;
+        else if (KNOWN[p] === "v") out += `<span class="linkish" data-varname="${esc(p)}" title="Show readers and writers">${esc(p)}</span>`;
+        else out += esc(p);
+        return;
+      }
+      out += esc(p);
+    });
+    return out;
+  }
+  let codeFile = null;
+  function renderCode(file, line) {
+    const el = $("#page-code");
+    const files = Object.keys(D.sources).sort();
+    if (PRINT) { el.innerHTML = '<h2>Code</h2><p class="small muted">The code view with inline findings is interactive: open the HTML report to use it.</p>'; return; }
+    if (!files.length) { el.innerHTML = '<h2>Code</h2><div class="empty">No source text in this report.</div>'; return; }
+    file = file || codeFile || params.get("file") || files.find(f => D.findings.some(x => x.file === f && !x.suppressed)) || files[0];
+    line = line || +params.get("line") || 0;
+    codeFile = file;
+    const byFile = {};
+    D.findings.forEach((f, i) => { if (!f.suppressed && f.file) { (byFile[f.file] = byFile[f.file] || []).push(i); } });
+    let h = '<h2>Code</h2><div class="codeview"><div class="filelist"><input id="code-filter" placeholder="Filter files"><div id="code-files">' +
+      files.map(f => { const n = (byFile[f] || []).length; return `<div class="cf${f === file ? " active" : ""}" data-cf="${esc(f)}" title="${esc(f)}">${esc(f)}${n ? ` <span class="chip red">${n}</span>` : ""}</div>`; }).join("") + "</div></div>";
+    const src = D.sources[file] || [];
+    const marks = {};
+    (byFile[file] || []).forEach(i => { const f = D.findings[i]; (marks[f.line] = marks[f.line] || []).push(i); });
+    h += `<div class="codepane"><div class="small muted" style="margin-bottom:6px">${esc(file)} · ${src.length} lines · ${(byFile[file] || []).length} findings · names in red underline link to the relation graph</div><pre class="code full">`;
+    src.forEach((t, k) => {
+      const n = k + 1, m = marks[n];
+      const worst = m ? SEV.find(s => m.some(i => D.findings[i].severity === s)) : null;
+      h += `<div id="L${n}" class="${m ? "mark sevl-" + worst : ""}${n === line ? " hl" : ""}"><span class="ln">${n}</span>${codeLine(t)}</div>`;
+      if (m) h += m.map(i => { const f = D.findings[i]; return `<div class="inline-f sevl-${f.severity}">${badge(f.severity)} <span class="mono">${f.rule}</span> <span class="linkish" data-finding="${i}">${esc(f.title)}</span>: ${esc(f.message.length > 220 ? f.message.slice(0, 219) + "…" : f.message)}</div>`; }).join("");
+    });
+    h += "</pre></div></div>";
+    el.innerHTML = h;
+    el.querySelectorAll("[data-cf]").forEach(d => d.onclick = () => renderCode(d.dataset.cf, 0));
+    $("#code-filter").oninput = e => { const q = e.target.value.toLowerCase(); el.querySelectorAll("[data-cf]").forEach(d => d.style.display = d.dataset.cf.toLowerCase().includes(q) ? "" : "none"); };
+    bindLinks(el);
+    if (line) { const t = $("#L" + line); if (t) t.scrollIntoView({ block: "center" }); }
+  }
+  window.proanalyCode = (file, line) => { if (!rendered.code) rendered.code = true; show("code"); renderCode(file, line); };
+  document.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-code]"); if (t && !t.closest("#page-architecture, #page-quality, #page-impact, #page-code")) window.proanalyCode(t.dataset.code, +t.dataset.codeLine || 1); });
+
+  const RENDER = { overview: renderOverview, findings: renderFindings, memory: renderMemory, relations: renderRelations, symbols: renderSymbols, system: renderSystem, architecture: renderArchitecture, quality: renderQuality, impact: renderImpact, code: () => renderCode(), compliance: renderCompliance, recommendations: renderRecs };
   init();
 })();

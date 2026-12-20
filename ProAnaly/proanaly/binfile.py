@@ -134,7 +134,7 @@ def apply_build_output(model, elf: str | None = None, map_file: str | None = Non
                 continue
             v.measured_size = s["size"]
             exact["symbols"].append({"name": v.name, "id": v.id, "kind": "variable", "file": v.file,
-                                     "estimated": v.size, "measured": s["size"], "section": s["section"],
+                                     "estimated": v.size, "measured": s["size"], "section": s["section"], "address": s.get("address"),
                                      "est_section": v.section})
         for fn in model.functions.values():
             s = syms.get(fn.name)

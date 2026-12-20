@@ -46,6 +46,9 @@ def cmd_analyze(a: argparse.Namespace) -> int:
         compute_memory(model, profile, read_stack_usage(a.su))
         from .project import post_load
         post_load(model, profile)
+    if a.asil or a.ld or a.dbc or a.svd or a.requirements:
+        from .project import apply_inputs
+        apply_inputs(model, profile, a.asil, a.ld, a.dbc, a.svd, a.requirements)
     if a.elf or a.map:
         from .binfile import apply_build_output
         ex = apply_build_output(model, a.elf, a.map)
@@ -61,6 +64,13 @@ def cmd_analyze(a: argparse.Namespace) -> int:
         else:
             print(f"Baseline {a.baseline} not found: every finding counts as new.")
             res = bl.compare(model, {"findings": [], "memory": {}})
+    if a.impact_base:
+        from . import impact
+        try:
+            res = impact.run(model, profile, a.impact_base, workers=a.jobs)
+            print(f"Change impact vs {res['base']}: {res['summary']}")
+        except Exception as exc:
+            print(f"Change impact skipped: {exc}")
     if a.ai_review:
         from .ai_review import review
         try:
@@ -110,6 +120,15 @@ def cmd_analyze(a: argparse.Namespace) -> int:
         from .patches import patched_findings, save_patch
         p = save_patch(model, a.patch or out / "proanaly_fixes.patch")
         print(f"Fix previews: {len(patched_findings(model))} in {p} (review, then 'git apply')")
+    if a.tests:
+        from .testgen import generate
+        files = generate(model, a.tests, a.test_framework)
+        print(f"Unit test skeletons ({a.test_framework}): {len(files)} files in {a.tests}")
+    if a.trace_csv or (out and (model.meta.get("trace") or {}).get("enabled")):
+        from .trace import csv_text
+        p = Path(a.trace_csv or out / "proanaly_traceability.csv")
+        p.write_text(csv_text(model), encoding="utf-8")
+        print(f"Traceability matrix: {p}")
     if a.pdf:
         from .report.pdf import save_pdf
         try:
@@ -181,6 +200,16 @@ def main(argv: list[str] | None = None) -> int:
                     help="ask Claude to review the N most severe findings (sends code excerpts to the "
                          "Anthropic API; needs 'pip install anthropic' and ANTHROPIC_API_KEY or 'ant auth login')")
     an.add_argument("--ai-model", help="Claude model for --ai-review (default from the profile)")
+    an.add_argument("--asil", help="ASIL allocation JSON (default: proanaly_asil.json in the project)")
+    an.add_argument("--ld", help="GNU linker script with MEMORY regions (default: first *.ld found)")
+    an.add_argument("--dbc", action="append", help="CAN database (.dbc); repeat for several (default: all *.dbc)")
+    an.add_argument("--svd", action="append", help="CMSIS-SVD register file (default: first *.svd found)")
+    an.add_argument("--requirements", help="requirement list CSV/JSON (id,title,asil; default: requirements.csv)")
+    an.add_argument("--trace-csv", help="write the requirements traceability matrix as CSV")
+    an.add_argument("--impact-base", metavar="REV_OR_DIR",
+                    help="change impact against a Git revision (HEAD~1, main) or a folder with the old version")
+    an.add_argument("--tests", metavar="DIR", help="write unit test skeletons with boundary values into DIR")
+    an.add_argument("--test-framework", choices=["unity", "gtest"], default="unity", help="framework for --tests")
     an.add_argument("-j", "--jobs", type=int, help="parallel parser processes")
     an.add_argument("-v", "--verbose", action="store_true", help="print every finding")
     an.set_defaults(func=cmd_analyze)

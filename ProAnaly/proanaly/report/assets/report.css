@@ -111,3 +111,21 @@ body.printing .scroll { max-height: none !important; overflow: visible !importan
   .finding .body { display: block; }
   .toolbar { display: none; }
 }
+
+/* code view */
+.codeview { display: grid; grid-template-columns: 250px 1fr; gap: 14px; }
+.filelist { border: 1px solid var(--border); border-radius: 8px; padding: 8px; max-height: 760px; overflow: auto; background: var(--panel); }
+.filelist input { width: 100%; box-sizing: border-box; margin-bottom: 6px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.filelist .cf { padding: 4px 6px; border-radius: 4px; cursor: pointer; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filelist .cf:hover { background: var(--panel2); }
+.filelist .cf.active { background: var(--black); color: var(--white); }
+.codepane { min-width: 0; }
+pre.code.full { max-height: 760px; overflow: auto; }
+pre.code .mark { background: #F3F4F6; }
+pre.code .mark.sevl-Critical, pre.code .mark.sevl-High { background: var(--red-tint); box-shadow: inset 3px 0 0 var(--red); }
+pre.code .mark.sevl-Medium { box-shadow: inset 3px 0 0 var(--medium); }
+pre.code .inline-f { white-space: normal; font-family: "Segoe UI", Inter, Roboto, Arial, sans-serif; font-size: 12px; margin: 2px 0 6px 46px; padding: 5px 8px; border-left: 3px solid var(--low); background: var(--white); border-radius: 0 4px 4px 0; }
+pre.code .inline-f.sevl-Critical, pre.code .inline-f.sevl-High { border-left-color: var(--red); }
+pre.code .cm { color: #6B7280; font-style: italic; }
+pre.code b { color: var(--darkred); font-weight: 600; }
+@media (max-width: 900px) { .codeview { grid-template-columns: 1fr; } }

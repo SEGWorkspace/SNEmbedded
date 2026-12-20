@@ -11,6 +11,7 @@ from ..model import (ACCESS_LABELS, ADDRESS_OF, CALL, EXPANDS, READ, READ_WRITE,
                      ProjectModel)
 
 MAX_SOURCE_LINES = 4000
+MAX_TOTAL_SOURCE_LINES = 80000
 MAX_ACCESS_PER_VAR = 300
 
 
@@ -76,13 +77,18 @@ def build_payload(model: ProjectModel, include_sources: bool = True) -> dict:
     findings = [asdict(f) for f in model.findings]
     sources = {}
     if include_sources:
-        wanted = {f.file for f in model.findings if f.file}
-        for path in sorted(wanted):
+        wanted = sorted({f.file for f in model.findings if f.file and f.file in model.files})
+        wanted += sorted(f for f in model.files if f not in wanted)
+        total = 0
+        for path in wanted:
+            if total > MAX_TOTAL_SOURCE_LINES:
+                break
             try:
                 lines = (Path(model.root) / path).read_text(encoding="utf-8", errors="replace").splitlines()
             except OSError:
                 continue
             sources[path] = lines[:MAX_SOURCE_LINES]
+            total += len(sources[path])
 
     mem = dict(model.memory)
     for key in ("worst_task", "worst_isr"):
@@ -121,7 +127,11 @@ def build_payload(model: ProjectModel, include_sources: bool = True) -> dict:
         system["arxml"] = ax
 
     prof = model.profile
+    safety = _safety(model, fidx)
+    quality = _quality(model, fidx)
+    impact = model.meta.get("impact")
     return {
+        "safety": safety, "quality": quality, "impact": impact, "impact_error": model.meta.get("impact_error", ""),
         "system": system,
         "compliance": model.meta.get("compliance"),
         "baseline": model.meta.get("baseline"),
@@ -140,3 +150,84 @@ def build_payload(model: ProjectModel, include_sources: bool = True) -> dict:
         "kinds": {"R": READ, "W": WRITE, "RW": READ_WRITE, "A": ADDRESS_OF, "C": CALL},
         "sources": sources,
     }
+
+
+def _safety(model: ProjectModel, fidx: dict) -> dict:
+    a = model.meta.get("asil") or {}
+    out: dict = {"asil": None, "taint": None, "trace": None, "bus": None}
+    if a.get("enabled"):
+        levels: dict[str, dict] = {}
+        for fn in model.functions.values():
+            if fn.is_defined and fn.asil and fn.file in model.files:
+                lv = levels.setdefault(fn.asil, {"functions": 0, "variables": 0, "bytes": 0, "files": set()})
+                lv["functions"] += 1
+                lv["files"].add(fn.file)
+        for vid, lvl in a.get("variables", {}).items():
+            v = model.variables.get(vid)
+            if v is None:
+                continue
+            lv = levels.setdefault(lvl, {"functions": 0, "variables": 0, "bytes": 0, "files": set()})
+            lv["variables"] += 1
+            if v.section in (".data", ".bss"):
+                lv["bytes"] += v.size
+        ld = a.get("ld") or {}
+        out["asil"] = {
+            "config": a.get("config", ""), "default": a.get("default", ""),
+            "levels": {k: {**v, "files": sorted(v["files"])} for k, v in levels.items()},
+            "partitions": a.get("partitions", {}), "allowed_calls": a.get("allowed_calls", []),
+            "files": a.get("files", {}),
+            "regions": ld.get("regions", []), "ld": ld.get("file", ""),
+            "calls": [{"from": fidx.get(c.caller, -1), "to": fidx.get(c.callee, -1)} for c in model.calls
+                      if c.caller in model.functions and c.callee in model.functions
+                      and model.functions[c.caller].asil and model.functions[c.callee].asil
+                      and model.functions[c.callee].is_defined
+                      and model.functions[c.caller].asil != model.functions[c.callee].asil],
+            "fn_asil": {i: model.functions[f].asil for f, i in fidx.items() if model.functions[f].asil},
+        }
+    t = model.meta.get("taint")
+    if t:
+        out["taint"] = t
+    tr = model.meta.get("trace") or {}
+    if tr.get("enabled"):
+        reqs = []
+        names = {}
+        for f in model.findings:
+            if not f.suppressed and f.function:
+                names[f.function] = names.get(f.function, 0) + 1
+        for r in tr.get("requirements", []):
+            fns = [fidx[f] for f in r["functions"] if f in fidx]
+            fl = sorted({model.functions[f].asil for f in r["functions"] if f in model.functions
+                         and model.functions[f].asil})
+            reqs.append({**{k: r.get(k) for k in ("id", "title", "asil", "listed", "files")}, "functions": fns,
+                         "fn_asil": fl, "findings": sum(names.get(model.fname(f), 0) for f in r["functions"])})
+        untraced = [fidx[fn.id] for fn in model.functions.values() if fn.is_defined and fn.file in model.files
+                    and not model.files[fn.file].is_header and not fn.requirements]
+        out["trace"] = {"file": tr.get("file", ""), "requirements": reqs, "untraced": untraced,
+                        "tags": len(tr.get("tags", []))}
+    bus = model.meta.get("bus") or {}
+    if bus.get("dbc") or bus.get("svd"):
+        dbc = bus.get("dbc") or {}
+        svd = bus.get("svd") or {}
+        out["bus"] = {"dbc": dbc.get("files", []), "messages": [{"id": m["id"], "name": m["name"], "dlc": m["dlc"],
+                                                                 "sender": m["sender"], "signals": [
+            {k: dbc["signals"][s].get(k) for k in ("name", "start", "length", "signed", "unit", "min", "max")}
+            for s in m["signals"]]} for m in dbc.get("messages", [])],
+            "svd": svd.get("file", ""), "device": svd.get("device", ""),
+            "peripherals": [{"name": p["name"], "base": p["base"], "registers": len(p["registers"])}
+                            for p in svd.get("peripherals", [])][:200],
+            "reg_accesses": sum(1 for e in model.events if e.kind == "reg_access")}
+    return out
+
+
+def _quality(model: ProjectModel, fidx: dict) -> dict | None:
+    m = model.meta.get("metrics")
+    if not m:
+        return None
+    his = m["his"]
+    return {"limits": his["limits"],
+            "functions": [{**f, "fn": fidx.get(f["id"], -1)} for f in his["functions"]],
+            "files": his["files"],
+            "duplicates": [{**d, "a": fidx.get(d["a"], -1), "b": fidx.get(d["b"], -1)} for d in m["duplicates"]],
+            "layouts": [{k: s.get(k) for k in ("name", "type", "kind", "file", "line", "size", "align", "packed",
+                                                "fields", "holes", "padding", "best", "instances", "saving")}
+                        for s in m["layouts"] if s.get("file") in model.files]}

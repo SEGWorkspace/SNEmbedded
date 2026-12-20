@@ -57,15 +57,37 @@ def load_project(root: str | Path, profile: Optional[Profile] = None, progress: 
 
 def post_load(model: ProjectModel, profile: Profile) -> None:
     """Stages that depend on memory figures: RTOS tasks, AUTOSAR interfaces, timing estimate."""
-    from . import arxml, rtos, timing
+    from . import arxml, asil, busdb, rtos, timing, trace
+    busdb.load(model, model.meta.get("dbc_files") or None, model.meta.get("svd_files") or None)
+    asil.load(model, model.meta.get("asil_config") or None, model.meta.get("ld_script") or None)
+    trace.load(model, profile, model.meta.get("requirements_file") or None)
     rtos.detect(model, profile)
     arxml.load(model)
     timing.compute_timing(model, profile)
 
 
+def apply_inputs(model: ProjectModel, profile: Profile, asil_config: Optional[str] = None,
+                 ld_script: Optional[str] = None, dbc: Optional[list[str]] = None, svd: Optional[list[str]] = None,
+                 requirements: Optional[str] = None) -> None:
+    """Use explicitly chosen ASIL / linker / DBC / SVD / requirement files instead of the ones found."""
+    from . import asil, busdb, trace
+    if asil_config or ld_script:
+        model.meta["asil_config"] = asil_config or model.meta.get("asil_config", "")
+        model.meta["ld_script"] = ld_script or model.meta.get("ld_script", "")
+        asil.load(model, model.meta["asil_config"] or None, model.meta["ld_script"] or None)
+    if dbc or svd:
+        model.meta["dbc_files"] = dbc or model.meta.get("dbc_files") or []
+        model.meta["svd_files"] = svd or model.meta.get("svd_files") or []
+        busdb.load(model, model.meta["dbc_files"] or None, model.meta["svd_files"] or None)
+    if requirements:
+        model.meta["requirements_file"] = requirements
+        trace.load(model, profile, requirements)
+
+
 def merge(model: ProjectModel, results: list[TUResult]) -> None:
     walked: set[str] = set()
     seen_file_events: set = set()
+    seen_structs: set = set()
     for res in results:
         if res.fatal:
             fi = model.files.get(res.file)
@@ -122,6 +144,11 @@ def merge(model: ProjectModel, results: list[TUResult]) -> None:
         for lid, lp in res.loops.items():
             if lp.function not in skip:
                 model.loops[lid] = lp
+        for st in res.structs:
+            k = (st["file"], st["line"], st["name"])
+            if k not in seen_structs:
+                seen_structs.add(k)
+                model.meta.setdefault("structs", []).append(st)
         for e in res.events:
             if e.function in skip:
                 continue

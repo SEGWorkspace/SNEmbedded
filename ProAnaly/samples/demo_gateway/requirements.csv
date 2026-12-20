@@ -1,0 +1,8 @@
+id,title,asil
+SWR-GW-001,Route received CAN frames,B
+SWR-GW-002,Reject frames longer than the buffer,B
+SWR-GW-003,Forward vehicle speed,B
+SWR-BRK-001,Check brake inputs,D
+SWR-BRK-002,Set brake mode,D
+SWR-BRK-003,Brake main function,D
+SWR-BRK-004,Limit brake torque gradient,D

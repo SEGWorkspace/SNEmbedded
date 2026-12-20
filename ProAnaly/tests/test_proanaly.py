@@ -125,9 +125,12 @@ def test_clean_code_is_quiet(clean):
 
 
 def test_all_rules_registered():
-    assert len(RULES) == 54
+    assert len(RULES) == 80
     groups = {r.group for r in RULES.values()}
-    assert groups == {"MEM", "PTR", "LOOP", "INT", "SHR", "TIM", "STR", "ARX", "MSR"}
+    assert groups == {"MEM", "PTR", "LOOP", "INT", "SHR", "TIM", "STR", "ARX", "MSR", "SEC", "FFI", "HIS", "DUP",
+                      "CAN", "SVD", "ERR", "TRC"}
+    from proanaly.analysis.engine import GROUPS
+    assert groups <= set(GROUPS)
 
 
 # ---- outputs -------------------------------------------------------------------------------------------------

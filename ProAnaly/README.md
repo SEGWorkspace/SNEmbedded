@@ -10,9 +10,10 @@ repository and it:
    and the shared-data matrix (including interrupt handlers).
 4. **Measures memory** per file and per function: `.data`, `.bss`, `.rodata`, each function's stack frame and the
    worst-case stack path from every entry point and ISR.
-5. On **Analyze**, runs 54 safety rules (out-of-bounds access within and across functions, copy overflow and
+5. On **Analyze**, runs 80 safety rules (out-of-bounds access within and across functions, copy overflow and
    overlap, NULL / use-after-free / double free, loop counter overflow, ISR and multicore data races, integer
-   overflow, timing, AUTOSAR interface mismatches, a MISRA C:2012 subset…) and writes a **hardening plan** and a
+   overflow, timing, AUTOSAR interface mismatches, untrusted bus data, ASIL interference, CAN and register
+   mismatches, error handling, HIS metrics, a MISRA C:2012 subset…) and writes a **hardening plan** and a
    **MISRA compliance summary** mapped to MISRA C:2012, CERT C and ISO 26262-6.
 6. Shows everything in a **white, grey, red and black** desktop app and a self-contained **HTML report**, with
    PDF, SARIF, CSV, JSON, SQLite, Markdown and patch exports for CI and your own tools.
@@ -20,6 +21,12 @@ repository and it:
 New in 1.1: exact memory from the linked `.elf` / `.map`, RTOS tasks and cores (FreeRTOS, OSEK `.oil`,
 `proanaly_os.json`), timing hints, ARXML checks, baselines and trends, fix previews, CI templates, PDF export and an
 optional AI review with Claude.
+
+New in 1.2: untrusted-input tracking (ISO/SAE 21434), ASIL allocation and freedom-from-interference checks with
+MPU partitions from the linker script, change impact between two versions, HIS metrics with duplicate and
+unreachable code, struct layout and padding, CAN `.dbc` and CMSIS `.svd` checks, error-handling checks, unit test
+skeletons with boundary values, a code view with inline findings, a VS Code extension and requirements
+traceability. Try it on `samples/demo_gateway`.
 
 ![Analysis page](docs/screenshots/app_analysis.png)
 
@@ -68,6 +75,11 @@ finding.
 | `--patch fixes.patch` | fix previews as a unified diff for review and `git apply` (sources are never changed) |
 | `--pdf report.pdf` | every report page in one PDF (uses Qt WebEngine) |
 | `--ai-review 20` | ask Claude to review the 20 most severe findings (see below) |
+| `--impact-base HEAD~1` | change impact against a Git revision or a folder with the old version |
+| `--asil a.json` / `--ld app.ld` | ASIL allocation and linker script (default: `proanaly_asil.json`, first `*.ld`) |
+| `--dbc net.dbc` / `--svd chip.svd` | CAN database and register file (default: every `*.dbc`, first `*.svd`) |
+| `--requirements reqs.csv` / `--trace-csv t.csv` | requirement list, and the traceability matrix as CSV |
+| `--tests DIR --test-framework unity\|gtest` | unit test skeletons with boundary values |
 
 CI templates for GitHub Actions (SARIF upload, job summary, PR comment, cached baseline), Jenkins and GitLab are in
 `ci/`.
@@ -100,6 +112,46 @@ Every `*.arxml` in the project is read (software components, P/R ports, sender-r
 runnables). **ARX-01** flags `Rte_Write_/Rte_Read_` calls whose data size differs from the ARXML type, **ARX-02**
 writes through R-ports, reads through P-ports and unknown ports, and **ARX-03** runnables whose symbol has no C
 function.
+
+### Safety architecture: ASIL, interference and untrusted input
+
+* **ASIL allocation** comes from `proanaly_asil.json` (`{"default": "QM", "modules": {"src/brake/*": "D"},
+  "partitions": {"D": "RAM_ASIL_D"}, "allowed_calls": ["Det_ReportError"]}`) or from `@asil D` comments (above a
+  function, or at the top of a file). **FFI-01** flags lower-ASIL code that writes higher-ASIL data, **FFI-02**
+  higher-ASIL code that calls lower-ASIL code, **FFI-03** the address of higher-ASIL data handed to lower-ASIL code,
+  and **FFI-04** data the linker places outside its ASIL's MPU region (from the ELF address, or from the
+  `SECTIONS` rules of the linker script when there is no ELF).
+* **Untrusted input**: parameters of receive callbacks (`*_RxIndication`, `Dcm_*Request*`, profile
+  `taint_entries`) and outputs of receive calls (`Com_ReceiveSignal`, `recv`…, profile `taint_sources`) are
+  tracked through assignments and calls. **SEC-01/02/03** flag such data used as an array index, a copy length
+  or a loop bound without a range check.
+* **CAN and registers**: `Com_ReceiveSignal/SendSignal` calls are matched to `.dbc` signals by name or by the
+  `ComConf_ComSignal_<Name>` handle (**CAN-01** variable too small, **CAN-02** sign mismatch); register accesses
+  through constant addresses are matched to the `.svd` file (**SVD-01..05**: write to read-only, read of
+  write-only, no register at that address, missing `volatile`, wrong width).
+* **Traceability**: requirement ids in comments (`@req SWR-GW-001`, profile `req_pattern`) are linked to
+  functions; with `requirements.csv` (id, title, asil) ProAnaly also reports requirements without code
+  (**TRC-02**), ASIL functions without a requirement (**TRC-01**) and requirements implemented below their ASIL
+  (**TRC-03**). The **ASIL & trace** page shows the allocation, calls across ASIL levels, partitions, untrusted
+  data, the traceability matrix and the CAN database.
+
+### Change impact, metrics and tests
+
+* **Change impact** (`--impact-base HEAD~1` or a folder): changed, added and removed functions and data, every
+  caller up the call graph, readers of changed data, the tasks and ISRs to re-test and the findings that are new
+  or fixed in the changed code.
+* **Metrics**: HIS metrics per function (STCYC, CALLING, CALLS, PARAM, STMT, LEVEL, RETURN, GOTO, limits in the
+  profile field `his_limits`) with a radar chart, comment density per file, duplicate code and struct layouts
+  with their padding and the field order that removes it.
+* **Unit tests**: one Unity or GoogleTest file per source file with boundary values per parameter (type limits,
+  last valid and first invalid index, largest untrusted value, NULL). Each test ends with a placeholder for the
+  expected result from the requirement.
+
+### VS Code
+
+`vscode/` holds a small extension: **ProAnaly: Analyze workspace** runs the analyzer, shows every finding as a
+diagnostic and offers the fix previews as quick fixes. Copy the folder to `~/.vscode/extensions/proanaly` (or
+package it with `vsce package`) and set `proanaly.python` / `proanaly.toolPath` in the settings.
 
 ### Optional AI review with Claude
 
@@ -165,6 +217,25 @@ Every folder that holds headers is added to the include path, and AUTOSAR `Std_T
 | TIM-02 | Loop without a known bound in interrupt context | High |
 | TIM-03 | Slow or blocking call in interrupt context | Medium |
 | ARX-01..03 | RTE data size, port direction, missing runnable (ARXML) | High |
+| SEC-01 | Untrusted value used as array index without a range check | Critical |
+| SEC-02 | Untrusted length used for a copy without a check | Critical |
+| SEC-03 | Loop count taken from untrusted data | High |
+| FFI-01 | Lower-ASIL code writes higher-ASIL data | Critical |
+| FFI-02 | Higher-ASIL code calls lower-ASIL code | High |
+| FFI-03 | Address of higher-ASIL data passed to lower-ASIL code | High |
+| FFI-04 | Data placed outside its ASIL memory partition | High |
+| CAN-01 | Variable too small for the CAN signal (DBC) | Critical / High |
+| CAN-02 | Signal sign does not match the variable | Medium |
+| SVD-01..05 | Register write to read-only, read of write-only, unknown address, no `volatile`, wrong width | High / Medium / Low |
+| ERR-01 | Error status (`Std_ReturnType`…) thrown away | Medium / Low |
+| ERR-02 | Error status stored but never checked | Medium |
+| ERR-03 | `E_NOT_OK` returned without a DET / DEM report | Low |
+| STR-07 | Unreachable code | Medium |
+| STR-09 | Struct wastes memory on padding | Low / Medium |
+| STR-10 | Struct copied to or from a byte buffer (padding, byte order) | Low |
+| HIS-01 / HIS-02 | Function outside the HIS limits / too few comments | Low / Info |
+| DUP-01 | Duplicate code | Low |
+| TRC-01..03 | ASIL function without requirement, requirement without code, requirement below its ASIL | Low / Medium / High |
 | MSR-* | MISRA C:2012 Rules 2.7, 10.4, 11.3, 11.4, 11.5, 11.8, 13.5, 14.4, 15.5, 15.7, 16.3, 17.1, 17.7, 19.2, 21.6 and Directive 4.9 | Low / Medium |
 
 The **Compliance** page lists every MISRA C:2012 guideline ProAnaly checks with its category (Mandatory, Required,
@@ -189,7 +260,13 @@ The HTML report has the same views as the app: overview with a findings heatmap,
 findings with code, fix previews and AI verdicts, memory (per-file bars, estimated vs. linker sizes, object treemap,
 budget bars, worst-case stack path), relations (variable access graph, function graph, shared-data matrix, call
 graph with ISRs in red), symbol tables, tasks and timing (tasks, cores, stacks, run-time estimate, AUTOSAR
-components), MISRA compliance and the safety measures.
+components), ASIL & trace (allocation, cross-ASIL calls, partitions, untrusted data, traceability, CAN database),
+metrics (HIS radar, duplicates, struct layouts), change impact, a code view with inline findings and links from
+names to the relation graph, MISRA compliance and the safety measures.
+
+![ASIL and traceability](docs/screenshots/report_asil.png)
+
+![Code view](docs/screenshots/report_code.png)
 
 ![Tasks and timing](docs/screenshots/report_tasks.png)
 
@@ -215,8 +292,15 @@ proanaly/
   rtos.py          tasks, cores and ISRs from proanaly_os.json, .oil files and FreeRTOS calls
   timing.py        statement-count cost model
   arxml.py         AUTOSAR ARXML reader
+  taint.py         untrusted-input tracking
+  asil.py          ASIL allocation, linker script MEMORY / SECTIONS reader
+  busdb.py         CAN .dbc and CMSIS .svd readers
+  metrics.py       HIS metrics, duplicate code, struct layout
+  trace.py         requirement tags, requirement list, traceability matrix
+  impact.py        change impact against a folder or Git revision
+  testgen.py       Unity / GoogleTest skeletons with boundary values
   analysis/        rule engine, fix previews and rule packs (mem, interproc, ptr, loops, ints, shared, rtos,
-                   timing, structure, arxml, misra)
+                   timing, structure, arxml, misra, security, ffi, bus, errors, quality, trace)
   compliance.py    MISRA C:2012 compliance summary
   baseline.py      baselines, new / fixed findings, history
   patches.py       fix previews as a unified diff
@@ -227,6 +311,8 @@ proanaly/
 profiles/          target profiles
 samples/demo_ecu/  small ECU project with planted defects (plus an AUTOSAR component and its ARXML)
 samples/demo_multicore/  two-core FreeRTOS-style project: races, task stack, ISR timing
+samples/demo_gateway/    CAN gateway with ASIL D / B / QM parts, linker script, DBC, SVD and requirements
+vscode/            VS Code extension (diagnostics and quick fixes from SARIF)
 ci/                GitHub Actions, Jenkins and GitLab templates
 tests/             pytest suite
 docs/DESIGN.md     design notes

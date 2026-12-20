@@ -24,7 +24,10 @@ RULES: dict[str, RuleInfo] = {}
 
 GROUPS = {"MEM": "Memory safety", "PTR": "Pointers and heap", "LOOP": "Loops and counters",
           "INT": "Integer arithmetic", "SHR": "Shared data, interrupts and tasks", "TIM": "Timing",
-          "STR": "Structure and resources", "ARX": "AUTOSAR interfaces", "MSR": "MISRA C:2012 guidelines"}
+          "STR": "Structure and resources", "ARX": "AUTOSAR interfaces", "MSR": "MISRA C:2012 guidelines",
+          "SEC": "Cybersecurity (untrusted input)", "FFI": "ASIL and freedom from interference",
+          "HIS": "HIS metrics", "DUP": "Duplicate code", "CAN": "CAN signals (DBC)", "SVD": "Peripheral registers (SVD)",
+          "ERR": "Error handling", "TRC": "Requirements traceability"}
 
 
 def rule(rule_id: str, title: str, severity: str, refs: dict[str, str], description: str = ""):
@@ -102,6 +105,8 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
     from ..recommend import build_recommendations
 
     profile = profile or Profile.from_dict(model.profile)
+    for k in [k for k in model.meta if k.startswith("_")]:
+        del model.meta[k]
     ctx = Context(model, profile)
     findings: list[Finding] = []
     enabled = [r for r in RULES.values() if profile.rule_enabled(r.id)]
@@ -115,6 +120,10 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
             findings.append(Finding(rule=r.id, severity="Info", confidence="Low", title=r.title,
                                     message=f"Rule could not run: {exc!r}", fix="Report this to the tool owner.",
                                     file="", line=0))
+    from ..metrics import ensure as ensure_metrics
+    from ..taint import ensure as ensure_taint
+    ensure_metrics(model, profile)
+    ensure_taint(model, profile)
     from .fixes import attach
     attach(ctx, findings)
     # files that did not parse cleanly give less certain results

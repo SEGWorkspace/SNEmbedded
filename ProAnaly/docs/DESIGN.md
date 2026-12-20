@@ -71,3 +71,26 @@ PySide6 with a Qt WebEngine view for the charts and graphs, which are the HTML r
   (`messages.parse` with a Pydantic schema), verdicts stored on `Finding.ai`.
 * **PDF** (`report/pdf.py`): the HTML report with `?print=1` renders every page expanded; Qt WebEngine prints it
   when `document.body.dataset.ready` is set.
+
+## Version 1.2 additions
+
+* **New parse-time events**: `flow` (assignment or initialisation: left variable, variables read on the right, the
+  called function and its return type), `return_error`, `void_discard`, `unreachable` (a statement after
+  `return`/`break`/`continue`/`goto` in the same block) and `reg_access` (constant-address accesses with width,
+  read/write and `volatile`). Subscript and copy events record which index / size variables were range-checked
+  before (`_range_checks` ignores `== 0` / `!= NULL` tests). Struct layouts (field offsets, sizes, alignment,
+  bit-fields, packed) are recorded per translation unit and merged once.
+* **Taint** (`taint.py`) is a flow-insensitive may-analysis to a fixed point over `flow` events and call-site
+  arguments (argument variables → callee parameters). Range checks are judged at the sink, by the rules.
+* **ASIL** (`asil.py`): precedence is function marker > file marker > `proanaly_asil.json` modules > default. Static
+  data takes the ASIL of its file. Without an ELF, the region of a variable is the first `SECTIONS` input rule
+  whose file pattern matches `<stem>.o` and whose section pattern matches the variable's section.
+* **Change impact** (`impact.py`): function identity is the libclang USR, so a function keeps its id across
+  versions; bodies are compared as comment- and whitespace-free text. A Git base is extracted with
+  `git archive <rev> <project prefix>` into a temporary folder and analyzed with the same profile.
+* **Metrics** (`metrics.py`): duplicates are windows of 5 normalised non-brace lines hashed per function; layouts
+  propose the order sorted by alignment (stable), which is minimal for power-of-two alignments.
+* **Test generator** (`testgen.py`) includes the `.c` under test (so `static` functions are reachable) and builds
+  pointer arguments from zeroed objects of the pointee type.
+* **SARIF fixes**: each fix preview becomes a `fixes[].artifactChanges[].replacements[]` entry replacing a whole
+  line; the VS Code extension turns them into quick fixes.

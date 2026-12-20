@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device schemaVersion="1.3">
+  <name>STM32_DEMO</name>
+  <peripherals>
+    <peripheral>
+      <name>GPIOA</name>
+      <baseAddress>0x48000000</baseAddress>
+      <registers>
+        <register><name>MODER</name><addressOffset>0x00</addressOffset><size>32</size><access>read-write</access></register>
+        <register><name>OTYPER</name><addressOffset>0x04</addressOffset><size>32</size><access>read-write</access></register>
+        <register><name>OSPEEDR</name><addressOffset>0x08</addressOffset><size>32</size><access>read-write</access></register>
+        <register><name>PUPDR</name><addressOffset>0x0C</addressOffset><size>32</size><access>read-write</access></register>
+        <register><name>IDR</name><addressOffset>0x10</addressOffset><size>32</size><access>read-only</access></register>
+        <register><name>ODR</name><addressOffset>0x14</addressOffset><size>32</size><access>read-write</access></register>
+        <register><name>BSRR</name><addressOffset>0x18</addressOffset><size>32</size><access>write-only</access></register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

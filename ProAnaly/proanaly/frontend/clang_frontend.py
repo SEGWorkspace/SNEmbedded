@@ -70,6 +70,17 @@ HEAP_FUNCS = {"malloc", "calloc", "realloc", "free", "aligned_alloc"}
 EXIT_FUNCS = {"exit", "abort", "_Exit", "quick_exit"}
 # functions whose return value is conventionally ignored (MISRA 17.7 deviation commonly accepted)
 DISCARD_OK = {"memcpy", "memmove", "memset", "strcpy", "strncpy", "strcat", "strncat"}
+ERROR_TYPES = re.compile(r"(Std_ReturnType|ReturnType|_Status(Type)?(Def)?$|StatusTypeDef|^status_t$|ErrorCode|^err_t$)")
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"\s+|[()]", "", text or "")
+
+
+def _is_error_type(spelling: str) -> bool:
+    return bool(spelling) and bool(ERROR_TYPES.search(spelling.replace("const ", "").strip()))
+
+
 RTE_RE = re.compile(r"^Rte_(Write|Read|IWrite|IRead|Send|Receive|Call|Result|Mode|Switch)_(\w+)$")
 
 
@@ -258,6 +269,8 @@ class TUResult:
     errors: dict[str, int] = field(default_factory=dict)
     includes: dict[str, list[str]] = field(default_factory=dict)
     bodies: set = field(default_factory=set)       # function ids whose body was walked here
+    structs: list = field(default_factory=list)
+    structs_seen: set = field(default_factory=set)
     fatal: str = ""
 
 
@@ -269,6 +282,7 @@ class _FnCtx:
     break_stack: list = field(default_factory=list)      # loop ids or "switch"
     cond_reads: set = field(default_factory=set)         # var ids tested against 0 / NULL so far
     range_checked: set = field(default_factory=set)      # var ids compared with anything in a condition
+    range_checked_text: set = field(default_factory=set)  # normalised expressions compared in a condition
     in_cond: int = 0
 
 
@@ -355,12 +369,20 @@ class Extractor:
                 self._file_var(c, f)
             elif c.kind == K.FUNCTION_DECL:
                 self._function(c, f)
+            elif c.kind == K.STRUCT_DECL and c.is_definition() and c.spelling and "unnamed" not in c.spelling \
+                    and "anonymous" not in c.spelling:
+                self._struct_layout(c, c.spelling, f)
             elif c.kind == K.TYPEDEF_DECL:
+                for ch in c.get_children():
+                    if ch.kind in (K.STRUCT_DECL, K.UNION_DECL) and ch.is_definition():
+                        self._struct_layout(ch, c.spelling, f)
                 for ch in c.get_children():
                     if ch.kind == K.UNION_DECL and ch.is_definition() and (f, ch.location.offset) not in seen_unions:
                         seen_unions.add((f, ch.location.offset))
                         self.event("union", ch, name=c.spelling)
             elif c.kind == K.UNION_DECL and c.is_definition():
+                if c.spelling and "unnamed" not in c.spelling and "anonymous" not in c.spelling:
+                    self._struct_layout(c, c.spelling, f)
                 if (f, c.location.offset) not in seen_unions and c.spelling and "unnamed" not in c.spelling:
                     seen_unions.add((f, c.location.offset))
                     self.event("union", c, name=c.spelling)
@@ -573,7 +595,19 @@ class Extractor:
         k = c.kind
         ctx = self.ctx
         if k == K.COMPOUND_STMT:
+            jumped = None
             for ch in c.get_children():
+                if jumped is not None and ctx and ch.kind not in (K.LABEL_STMT, K.CASE_STMT, K.DEFAULT_STMT,
+                                                                  K.NULL_STMT) and not self.foreign(ch):
+                    self.event("unreachable", ch, after=jumped)
+                    jumped = None
+                if ch.kind in (K.RETURN_STMT, K.BREAK_STMT, K.CONTINUE_STMT, K.GOTO_STMT):
+                    jumped = {K.RETURN_STMT: "return", K.BREAK_STMT: "break", K.CONTINUE_STMT: "continue",
+                              K.GOTO_STMT: "goto"}[ch.kind]
+                elif ch.kind == K.CALL_EXPR and ch.spelling in EXIT_FUNCS:
+                    jumped = ch.spelling
+                elif ch.kind in (K.LABEL_STMT, K.CASE_STMT, K.DEFAULT_STMT):
+                    jumped = None
                 if ctx:
                     ctx.fn.statements += 1
                     if ctx.loop_stack:
@@ -609,6 +643,13 @@ class Extractor:
         elif k == K.RETURN_STMT:
             if ctx:
                 ctx.fn.returns += 1
+                rch = [x for x in c.get_children() if x.kind.is_expression()]
+                if rch and _is_error_type(ctx.fn.return_type):
+                    v = evaluate(rch[0])
+                    if v is None:
+                        v = evaluate(strip_casts(rch[0]))
+                    if v is not None and v != 0:
+                        self.event("return_error", c, value=v, text=text_of(rch[0], 40))
                 for lid in ctx.loop_stack:
                     self.res.loops[lid].has_exit = True
             for ch in c.get_children():
@@ -616,6 +657,8 @@ class Extractor:
                 self.expr(ch, READ)
         elif k == K.GOTO_STMT:
             self.event("goto", c, label=c.spelling)
+            if ctx:
+                ctx.fn.gotos += 1
             if ctx:
                 for lid in ctx.loop_stack:
                     self.res.loops[lid].has_exit = True
@@ -626,6 +669,7 @@ class Extractor:
             pass
         elif k.is_expression():
             self._discarded_return(c)
+            self._void_discard(c)
             self.expr(c, READ)
         else:
             for ch in c.get_children():
@@ -638,6 +682,8 @@ class Extractor:
         ctx = self.ctx
         if cond_id and ctx:
             ctx.cond_stack.append(cond_id)
+            depth = sum(1 for x in ctx.cond_stack if not str(x).startswith("switch"))
+            ctx.fn.max_nesting = max(ctx.fn.max_nesting, depth)
         try:
             self.stmt(c)
         finally:
@@ -676,14 +722,29 @@ class Extractor:
                         ctx.cond_reads.add(self.var_id(v))
 
     def _range_checks(self, c) -> None:
+        """Remember what a condition compares (a range / limit check). Tests against 0 or NULL with == / !=
+        are presence checks, not range checks, and are ignored here."""
         ctx = self.ctx
         if ctx is None or c is None:
             return
         for d in c.walk_preorder():
-            if d.kind in (K.BINARY_OPERATOR, K.CONDITIONAL_OPERATOR) and \
-                    (d.kind == K.CONDITIONAL_OPERATOR or bop(d) in COMPARE):
-                for v in self._vars_in(d if d.kind == K.BINARY_OPERATOR else children(d)[0]):
+            if d.kind == K.CONDITIONAL_OPERATOR:
+                for v in self._vars_in(children(d)[0]):
                     ctx.range_checked.add(v)
+                continue
+            if d.kind != K.BINARY_OPERATOR or bop(d) not in COMPARE:
+                continue
+            ch = children(d)
+            if len(ch) != 2:
+                continue
+            if bop(d) in ("==", "!="):
+                zero = [evaluate(x) == 0 or evaluate(strip_casts(x)) == 0 for x in ch]
+                if any(zero):
+                    continue
+            for v in self._vars_in(d):
+                ctx.range_checked.add(v)
+            for x in ch:
+                ctx.range_checked_text.add(_norm(text_of(strip_casts(x) or x, 120)))
 
     def _bool_cond(self, c, construct: str) -> None:
         """MISRA 14.4: a controlling expression should be essentially Boolean."""
@@ -828,6 +889,8 @@ class Extractor:
         ctx.loop_stack.append(lp.id)
         ctx.break_stack.append(lp.id)
         ctx.cond_stack.append(lp.id)
+        ctx.fn.max_nesting = max(ctx.fn.max_nesting,
+                                 sum(1 for x in ctx.cond_stack if not str(x).startswith("switch")))
         try:
             self.stmt(body)
         finally:
@@ -869,6 +932,7 @@ class Extractor:
         lp = self._new_loop(c, "for")
         if init is not None:
             self.stmt(init) if init.kind == K.DECL_STMT else self.expr(init, READ)
+        checked_before = set(self.ctx.range_checked) if self.ctx else set()
         if cond is not None:
             self._bool_cond(cond, "for")
             self._cond(cond)
@@ -878,6 +942,7 @@ class Extractor:
             self.expr(inc, READ)
         lp.cond_text = text_of(cond) if cond is not None else ""
         self._analyse_loop_header(lp, init, cond, inc)
+        lp.bound_checked = bool(lp.bound_var and lp.bound_var in checked_before)
         if body is not None:
             self._loop_body(lp, body)
 
@@ -1031,6 +1096,7 @@ class Extractor:
             self.expr(init, READ)
             self._check_conversion(c.type, init, c)
             self.record(c, WRITE, c)
+            self._flow_event(None, init, c, lhs_id=v.id)
             fn_name = self._alloc_call(init)
             if fn_name:
                 self.event("alloc", c, var=v.id, name=c.spelling, func=fn_name, offset=c.location.offset)
@@ -1062,6 +1128,7 @@ class Extractor:
             l, r = ch
             if op == "=":
                 self._alloc_event(l, r, c)
+                self._flow_event(l, r, c)
                 self.expr(r, READ)
                 self.expr(l, WRITE)
                 self._check_conversion(l.type, r, c)
@@ -1085,6 +1152,8 @@ class Extractor:
         if k == K.COMPOUND_ASSIGNMENT_OPERATOR:
             op = bop(c)
             ch = children(c)
+            if len(ch) == 2:
+                self._flow_event(ch[0], ch[1], c)
             if len(ch) != 2:
                 return
             l, r = ch
@@ -1125,6 +1194,7 @@ class Extractor:
                 return
             base = ch[0]
             if strip(base).type.get_canonical().kind == TK.POINTER:
+                self._reg_event(base, mode, c)
                 self._deref(base, mode, c)
             else:
                 self.expr(base, mode)
@@ -1162,6 +1232,8 @@ class Extractor:
             b.type.get_canonical().kind in (TK.CONSTANTARRAY, TK.INCOMPLETEARRAY, TK.VARIABLEARRAY)
 
     def _deref(self, ptr, mode: str, at) -> None:
+        if at.kind != K.MEMBER_REF_EXPR:
+            self._reg_event(ptr, mode, at)
         pv0 = self._ref_var(ptr)
         if pv0 is not None and self.ctx is not None:
             vid = self.var_id(pv0)
@@ -1306,7 +1378,16 @@ class Extractor:
                 o["byte_offset"] = o["offset"] * o["elem"]
             elif o:
                 o["byte_offset"] = None
-        self.event("copy", c, func=name, dst=dst, src=src, size=size,
+        sv = self._ref_var(strip_casts(args[n_i])) if n_i is not None and n_i < len(args) else None
+        size_var = self.var_id(sv) if sv is not None else None
+        self.event("copy", c, func=name, dst=dst, src=src, size=size, size_var=size_var,
+                   size_vars=self._vars_in(args[n_i]) if n_i is not None and n_i < len(args) else [],
+                   size_checked=bool(self.ctx and size_var in self.ctx.range_checked),
+                   size_text_checked=bool(self.ctx and n_i is not None and n_i < len(args) and
+                                          _norm(text_of(strip_casts(args[n_i]) or args[n_i], 120))
+                                          in self.ctx.range_checked_text),
+                   size_vars_checked=[v for v in (self._vars_in(args[n_i]) if n_i is not None and n_i < len(args)
+                                                  else []) if self.ctx and v in self.ctx.range_checked],
                    size_text=text_of(args[n_i], 60) if n_i is not None and n_i < len(args) else "")
 
     def _subscript_event(self, c, base, index, mode: str) -> None:
@@ -1328,16 +1409,20 @@ class Extractor:
             if lv is not None and rc is not None:
                 idx_var = self.var_id(lv)
                 idx_off = rc if bop(idx) == "+" else -rc
-        if idx_const is None and idx_var is None:
+        if idx_const is None and idx_var is None and not self._vars_in(index):
             return
         base_param = None
         bv = self._ref_var(b) if b is not None else None
         if bv is not None and bv.kind == K.PARM_DECL:
             base_param = self.var_id(bv)
         self.event("subscript", c, array=text_of(b, 60), length=n, index_const=idx_const, index_var=idx_var,
+                   index_vars=self._vars_in(index),
                    index_off=idx_off, index_text=text_of(index, 60), write=mode in (WRITE, READ_WRITE),
                    base=self._base_var_id(b), base_param=base_param,
-                   index_checked=bool(self.ctx and idx_var in self.ctx.range_checked))
+                   index_checked=bool(self.ctx and idx_var in self.ctx.range_checked),
+                   index_text_checked=bool(self.ctx and _norm(text_of(strip_casts(index) or index, 120))
+                                           in self.ctx.range_checked_text),
+                   index_vars_checked=[v for v in self._vars_in(index) if self.ctx and v in self.ctx.range_checked])
 
     def _ptr_arith_event(self, c, l, r, op: str) -> None:
         sl = strip(l)
@@ -1579,7 +1664,7 @@ class Extractor:
         out = []
         for a in args:
             sa = strip_casts(a)
-            d: dict = {"text": text_of(a, 60)}
+            d: dict = {"text": text_of(a, 60), "vars": self._vars_in(a)}
             v = evaluate(a)
             if v is None and sa is not None:
                 v = evaluate(sa)
@@ -1597,6 +1682,14 @@ class Extractor:
                     d["func_name"] = sa.referenced.spelling
                 if sa.kind == K.UNARY_OPERATOR and uop(sa) == "&":
                     inner = strip(children(sa)[0])
+                    av = self._ref_var(inner) if inner is not None else None
+                    if av is None and inner is not None and inner.kind in (K.MEMBER_REF_EXPR,
+                                                                           K.ARRAY_SUBSCRIPT_EXPR):
+                        av = self._base_ref(inner)
+                    if av is not None:
+                        d["addr_var"] = self.var_id(av)
+                        d["addr_bits"] = int_info(inner.type)[2] if inner is not None else 0
+                        d["addr_signed"] = int_info(inner.type)[1] if inner is not None else None
                     if inner is not None and inner.kind == K.DECL_REF_EXPR and inner.referenced is not None \
                             and inner.referenced.kind == K.FUNCTION_DECL:
                         d["func"] = inner.referenced.get_usr() or f"f:{inner.referenced.spelling}"
@@ -1629,6 +1722,103 @@ class Extractor:
         self.event("rte", c, api=api, port_elem=rest, name=name, size=size or None, type=typ,
                    direction="write" if api in ("Write", "IWrite", "Send") else
                    "read" if api in ("Read", "IRead", "Receive") else api.lower())
+
+    # ---- v1.2 events --------------------------------------------------------------------------------------
+    def _base_ref(self, e):
+        """The variable at the root of a member / subscript chain (a.b[i].c -> a, p->x -> p)."""
+        e = strip(e)
+        while e is not None and e.kind in (K.MEMBER_REF_EXPR, K.ARRAY_SUBSCRIPT_EXPR, K.UNARY_OPERATOR,
+                                           K.PAREN_EXPR, K.UNEXPOSED_EXPR):
+            if e.kind == K.UNARY_OPERATOR and uop(e) != "*":
+                return None
+            ch = children(e)
+            if not ch:
+                return None
+            e = strip(ch[0])
+        return self._ref_var(e) if e is not None else None
+
+    def _flow_event(self, lhs, rhs, at, lhs_id: Optional[str] = None) -> None:
+        """Data flow 'lhs <- rhs' for taint tracking and unchecked-result checks."""
+        if self.ctx is None or rhs is None:
+            return
+        if lhs_id is None:
+            lv = self._ref_var(lhs) if lhs is not None else None
+            if lv is None and lhs is not None:
+                lv = self._base_ref(lhs)
+            if lv is None:
+                return
+            lhs_id = self.var_id(lv)
+        r = strip_casts(rhs)
+        call, ctype = None, ""
+        if r is not None and r.kind == K.CALL_EXPR and r.referenced is not None:
+            call, ctype = r.referenced.spelling, r.referenced.result_type.spelling
+        srcs = self._vars_in(rhs)
+        if not srcs and not call:
+            return
+        self.event("flow", at, lhs=lhs_id, rhs=srcs, call=call, call_type=ctype, offset=at.location.offset)
+
+    def _void_discard(self, c) -> None:
+        e = strip(c)
+        if e is None or e.kind != K.CSTYLE_CAST_EXPR or e.type.get_canonical().kind != TK.VOID:
+            return
+        inner = strip_casts(e)
+        if inner is not None and inner.kind == K.CALL_EXPR and inner.referenced is not None:
+            self.event("void_discard", c, name=inner.referenced.spelling,
+                       type=inner.referenced.result_type.spelling)
+
+    def _reg_event(self, ptr, mode: str, at) -> None:
+        """Access to a fixed address: *(volatile T *)0x4000.. or ((Periph *)0x4000..)->REG."""
+        if self.ctx is None:
+            return
+        p = strip(ptr)
+        if p is None or p.kind != K.CSTYLE_CAST_EXPR:
+            return
+        inner = strip_casts(p)
+        base = evaluate(inner) if inner is not None else None
+        if base is None or base == 0:
+            return
+        pt = p.type.get_canonical()
+        if pt.kind != TK.POINTER:
+            return
+        pointee = pt.get_pointee()
+        addr, size, vol, field_name = base, type_size(pointee), pointee.is_volatile_qualified(), ""
+        if at.kind == K.MEMBER_REF_EXPR:
+            field_name = at.spelling
+            try:
+                off = pointee.get_canonical().get_offset(field_name)
+            except Exception:          # pragma: no cover
+                off = -1
+            if off is None or off < 0:
+                return
+            addr = base + off // 8
+            size = type_size(at.type)
+            vol = vol or at.type.is_volatile_qualified()
+        self.event("reg_access", at, address=addr, size=size, write=mode in (WRITE, READ_WRITE),
+                   read=mode in (READ, READ_WRITE), volatile=bool(vol), field=field_name,
+                   base_text=text_of(ptr, 60))
+
+    def _struct_layout(self, c, name: str, f: str) -> None:
+        if not c.is_definition() or (f, c.location.offset) in self.res.structs_seen:
+            return
+        t = c.type.get_canonical()
+        size, align = t.get_size(), t.get_align()
+        if size <= 0:
+            return
+        fields = []
+        for fd in c.get_children():
+            if fd.kind != K.FIELD_DECL:
+                continue
+            off = t.get_offset(fd.spelling) if fd.spelling else -1
+            ft = fd.type.get_canonical()
+            fields.append({"name": fd.spelling, "type": fd.type.spelling, "offset_bits": off,
+                           "size": max(ft.get_size(), 0), "align": max(ft.get_align(), 1),
+                           "bitfield": fd.is_bitfield(),
+                           "bits": fd.get_bitfield_width() if fd.is_bitfield() else None})
+        packed = any(ch.kind == K.PACKED_ATTR for ch in c.get_children())
+        self.res.structs_seen.add((f, c.location.offset))
+        self.res.structs.append({"name": name, "kind": "union" if c.kind == K.UNION_DECL else "struct",
+                                 "file": f, "line": c.location.line, "size": size, "align": align,
+                                 "packed": packed, "fields": fields, "type": c.type.spelling})
 
 
 def is_const_param(callee, i: int) -> bool:

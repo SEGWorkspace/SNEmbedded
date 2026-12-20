@@ -39,6 +39,8 @@ def to_sarif(model: ProjectModel) -> dict:
             res["locations"] = [{"physicalLocation": {
                 "artifactLocation": {"uri": f.file, "uriBaseId": "SRCROOT"},
                 "region": {"startLine": max(f.line, 1)}}}]
+        if f.patch:
+            res["fixes"] = [_sarif_fix(f)]
         if f.suppressed:
             res["suppressions"] = [{"kind": "external", "justification": f.suppress_reason}]
         results.append(res)
@@ -51,6 +53,20 @@ def to_sarif(model: ProjectModel) -> dict:
             "results": results,
         }],
     }
+
+
+def _sarif_fix(f) -> dict:
+    """SARIF 'fix' from a fix preview: each edit replaces one whole source line."""
+    edits = [f.patch] + list(f.patch.get("more") or [])
+    by_file: dict[str, list] = {}
+    for e in edits:
+        by_file.setdefault(e["file"], []).append({
+            "deletedRegion": {"startLine": e["line"], "startColumn": 1, "endLine": e["line"],
+                              "endColumn": len(e["old"]) + 1},
+            "insertedContent": {"text": e["new"]}})
+    return {"description": {"text": f.fix[:300]},
+            "artifactChanges": [{"artifactLocation": {"uri": file, "uriBaseId": "SRCROOT"}, "replacements": reps}
+                                for file, reps in by_file.items()]}
 
 
 def save_sarif(model: ProjectModel, path: str | Path) -> Path:

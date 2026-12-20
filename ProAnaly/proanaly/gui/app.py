@@ -11,7 +11,7 @@ from typing import Callable, Optional
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QFont, QKeySequence
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout,
-                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMainWindow,
+                               QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow,
                                QMessageBox, QProgressBar, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -28,7 +28,8 @@ except Exception:          # pragma: no cover - depends on the Qt install
     HAVE_WEB = False
 
 WEB_PAGES = [("overview", "Overview"), ("findings", "Analysis"), ("memory", "Memory"), ("relations", "Relations"),
-             ("symbols", "Symbols"), ("system", "Tasks && timing"), ("compliance", "Compliance"),
+             ("symbols", "Symbols"), ("system", "Tasks && timing"), ("architecture", "ASIL && trace"),
+             ("quality", "Metrics"), ("impact", "Change impact"), ("code", "Code"), ("compliance", "Compliance"),
              ("recommendations", "Safety measures")]
 
 
@@ -67,10 +68,16 @@ def run_in_thread(owner, fn, *args, on_done, on_fail, on_progress=None):
     return th
 
 
-def _load(root: str, profile: Profile, su: str, elf: str = "", map_file: str = "", progress=None) -> ProjectModel:
+def _load(root: str, profile: Profile, su: str, elf: str = "", map_file: str = "", inputs: Optional[dict] = None,
+          progress=None) -> ProjectModel:
     from ..memory import compute_memory, read_stack_usage
-    from ..project import load_project, post_load
+    from ..project import apply_inputs, load_project, post_load
     model = load_project(root, profile, progress=progress)
+    inputs = inputs or {}
+    if any(inputs.values()):
+        apply_inputs(model, profile, inputs.get("asil") or None, inputs.get("ld") or None,
+                     [inputs["dbc"]] if inputs.get("dbc") else None, [inputs["svd"]] if inputs.get("svd") else None,
+                     inputs.get("requirements") or None)
     if su:
         compute_memory(model, profile, read_stack_usage(su))
         post_load(model, profile)
@@ -81,10 +88,17 @@ def _load(root: str, profile: Profile, su: str, elf: str = "", map_file: str = "
 
 
 def _analyze(model: ProjectModel, profile: Profile, baseline: str = "", history: str = "", ai_n: int = 0,
-             progress=None) -> ProjectModel:
+             impact_base: str = "", progress=None) -> ProjectModel:
     from .. import baseline as bl
     from ..analysis.engine import analyze
     analyze(model, profile, progress=progress, suppressions=suppress.load(model.root))
+    model.meta.pop("impact", None)
+    if impact_base:
+        from .. import impact
+        try:
+            impact.run(model, profile, impact_base)
+        except Exception as exc:          # a bad revision must not lose the analysis
+            model.meta["impact_error"] = str(exc)
     if baseline and Path(baseline).exists():
         bl.compare(model, bl.load(baseline))
     if history:
@@ -265,7 +279,30 @@ class ProjectPage(QWidget):
         g.addRow("", airow)
         g.addRow("", label("AI review sends code excerpts to the Anthropic API. Leave it off for code that must "
                            "not leave your network.", "muted", True))
-        lay.addWidget(ext)
+        saf = QGroupBox("Safety inputs (found in the project automatically when left empty)")
+        sg = QFormLayout(saf)
+        self.asil_cfg = QLineEdit()
+        self.asil_cfg.setPlaceholderText("proanaly_asil.json: ASIL per folder, partitions")
+        self.ld = QLineEdit()
+        self.ld.setPlaceholderText("linker script with MEMORY regions (*.ld)")
+        self.dbc = QLineEdit()
+        self.dbc.setPlaceholderText("CAN database (*.dbc)")
+        self.svd = QLineEdit()
+        self.svd.setPlaceholderText("register file (*.svd)")
+        self.reqs = QLineEdit()
+        self.reqs.setPlaceholderText("requirements.csv / .json (id, title, asil)")
+        self.impact = QLineEdit()
+        self.impact.setPlaceholderText("Git revision (HEAD~1, main) or folder of the old version")
+        sg.addRow("ASIL allocation", self._with_browse(self.asil_cfg, "JSON (*.json)"))
+        sg.addRow("Linker script", self._with_browse(self.ld, "Linker script (*.ld *.lds);;All files (*)"))
+        sg.addRow("CAN database", self._with_browse(self.dbc, "DBC (*.dbc)"))
+        sg.addRow("SVD file", self._with_browse(self.svd, "SVD (*.svd *.xml)"))
+        sg.addRow("Requirements", self._with_browse(self.reqs, "Requirements (*.csv *.json)"))
+        sg.addRow("Compare with", self.impact)
+        both = QHBoxLayout()
+        both.addWidget(ext, 1)
+        both.addWidget(saf, 1)
+        lay.addLayout(both)
 
         row = QHBoxLayout()
         self.load_btn = QPushButton("Load project")
@@ -394,7 +431,11 @@ class ExportPage(QWidget):
                  ("Markdown summary", "Short summary for a pull request comment or CI job summary",
                   self.save_md),
                  ("baseline", "Freeze today's findings and memory: later runs show only what is new",
-                  self.save_baseline)]
+                  self.save_baseline),
+                 ("unit tests", "Unity or GoogleTest skeletons with boundary values for every function",
+                  self.save_tests),
+                 ("traceability matrix", "Requirement, ASIL, functions and open findings as CSV",
+                  self.save_trace)]
         grid = QGridLayout()
         for r, (name, desc, fn) in enumerate(items):
             b = QPushButton(f"Save {name}…")
@@ -473,6 +514,25 @@ class ExportPage(QWidget):
             bl.save(self.win.model, p)
             self.win.project_page.baseline.setText(p)
             self.win.statusBar().showMessage(f"Saved baseline {p}", 6000)
+
+    def save_tests(self):
+        from ..testgen import generate
+        if not self.win.model:
+            return
+        fw, ok = QInputDialog.getItem(self, "Unit tests", "Test framework", ["unity", "gtest"], 0, False)
+        if not ok:
+            return
+        d = QFileDialog.getExistingDirectory(self, "Folder for the test files", self.win.model.root)
+        if d:
+            files = generate(self.win.model, d, fw)
+            self.win.statusBar().showMessage(f"Wrote {len(files)} {fw} test files to {d}", 6000)
+
+    def save_trace(self):
+        from ..trace import csv_text
+        p = self._ask("Save traceability matrix", "proanaly_traceability.csv", "CSV (*.csv)")
+        if p:
+            Path(p).write_text(csv_text(self.win.model), encoding="utf-8")
+            self.win.statusBar().showMessage(f"Saved {p}", 6000)
 
     def save_csv(self):
         from ..report.export import save_csv
@@ -663,8 +723,10 @@ class MainWindow(QMainWindow):
         self.profile = self.project_page.build_profile()
         self.busy(True, f"Parsing {folder} …")
         pp = self.project_page
+        inputs = {"asil": pp.asil_cfg.text().strip(), "ld": pp.ld.text().strip(), "dbc": pp.dbc.text().strip(),
+                  "svd": pp.svd.text().strip(), "requirements": pp.reqs.text().strip()}
         run_in_thread(self, _load, folder, self.profile, pp.su.text().strip(), pp.elf.text().strip(),
-                      pp.map.text().strip(), on_done=self._loaded, on_fail=self.on_fail, on_progress=self.on_progress)
+                      pp.map.text().strip(), inputs, on_done=self._loaded, on_fail=self.on_fail, on_progress=self.on_progress)
 
     def _loaded(self, model: ProjectModel) -> None:
         self.model = model
@@ -691,7 +753,7 @@ class MainWindow(QMainWindow):
         pp = self.project_page
         hist = history_path(self.model.root) if pp.history.isChecked() else ""
         run_in_thread(self, _analyze, self.model, self.profile, pp.baseline.text().strip(), hist,
-                      pp.ai_n.value() if pp.ai.isChecked() else 0, on_done=self._analyzed, on_fail=self.on_fail, on_progress=self.on_progress)
+                      pp.ai_n.value() if pp.ai.isChecked() else 0, pp.impact.text().strip(), on_done=self._analyzed, on_fail=self.on_fail, on_progress=self.on_progress)
 
     def _analyzed(self, model: ProjectModel) -> None:
         s = model.summary()["findings"]
