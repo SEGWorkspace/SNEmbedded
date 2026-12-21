@@ -1,0 +1,9 @@
+{
+  "tasks": [
+    {"name": "Com", "period_ms": 1, "deadline_us": 500, "wcet_us": 120},
+    {"name": "Ctrl", "period_ms": 2, "wcet_us": 300}
+  ],
+  "isrs": [
+    {"name": "ADC_IRQHandler", "period_us": 250, "priority": 1, "wcet_us": 200}
+  ]
+}

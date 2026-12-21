@@ -1,0 +1,10 @@
+VERSION ""
+
+BU_: GW BRK IC
+
+BO_ 256 VehicleData: 8 GW
+ SG_ VehicleSpeed : 0|16@1+ (0.01,0) [0|655.35] "km/h" BRK,IC
+ SG_ BrakeRequest : 16|1@1+ (1,0) [0|1] "" BRK
+
+BO_ 512 BrakeStatus: 4 BRK
+ SG_ BrakeTorque : 0|16@1- (0.1,0) [-3276.8|3276.7] "Nm" GW

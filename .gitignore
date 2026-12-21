@@ -38,3 +38,7 @@ HMISimulator/web/node_modules/
 HMISimulator/windows/**/bin/
 HMISimulator/windows/**/obj/
 HMISimulator/java/out/
+ProAnaly/.venv/
+ProAnaly/reports/
+**/__pycache__/
+.pytest_cache/

@@ -1,0 +1,26 @@
+name: ProAnaly tests
+on:
+  push:
+    paths: ["ProAnaly/**", ".github/workflows/proanaly-tests.yml"]
+  pull_request:
+    paths: ["ProAnaly/**", ".github/workflows/proanaly-tests.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ProAnaly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install libclang pytest capstone
+      - run: python -m pytest -q tests
+      - name: Self-check on the demo (gate must fail on its planted defects)
+        run: |
+          set +e
+          python -m proanaly analyze samples/demo_ecu -o out --fail-on critical
+          test $? -eq 2
+      - run: cat out/proanaly_summary.md >> "$GITHUB_STEP_SUMMARY"

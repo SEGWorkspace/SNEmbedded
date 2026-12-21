@@ -1,0 +1,31 @@
+{
+  "name": "proanaly",
+  "displayName": "ProAnaly for embedded C",
+  "description": "Runs the ProAnaly static analyzer and shows its safety findings (memory, pointers, loops, ASIL, MISRA, CAN, SVD) inline, with quick fixes.",
+  "version": "1.3.0",
+  "publisher": "segworkspace",
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Linters"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:c", "workspaceContains:**/*.c"],
+  "contributes": {
+    "commands": [
+      { "command": "proanaly.analyze", "title": "ProAnaly: Analyze workspace" },
+      { "command": "proanaly.openReport", "title": "ProAnaly: Open HTML report" },
+      { "command": "proanaly.clear", "title": "ProAnaly: Clear findings" }
+    ],
+    "configuration": {
+      "title": "ProAnaly",
+      "properties": {
+        "proanaly.python": { "type": "string", "default": "python3", "description": "Python interpreter that has ProAnaly installed (pip install -r ProAnaly/requirements.txt)." },
+        "proanaly.toolPath": { "type": "string", "default": "", "description": "Folder that contains the 'proanaly' package (the ProAnaly folder). Empty: use the installed package." },
+        "proanaly.projectPath": { "type": "string", "default": "", "description": "Project folder to analyze, relative to the workspace. Empty: the workspace folder." },
+        "proanaly.profile": { "type": "string", "default": "cortex-m", "description": "Target profile id (cortex-m, tricore, rh850, x86_64) or a profile JSON file." },
+        "proanaly.extraArgs": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Extra arguments for 'proanaly analyze', for example [\"--impact-base\", \"HEAD~1\"]." },
+        "proanaly.runOnSave": { "type": "boolean", "default": false, "description": "Analyze again when a C file is saved." },
+        "proanaly.minSeverity": { "type": "string", "enum": ["Critical", "High", "Medium", "Low", "Info"], "default": "Low", "description": "Hide findings below this severity." }
+      }
+    }
+  }
+}

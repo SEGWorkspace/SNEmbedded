@@ -1,0 +1,14 @@
+{
+  "default": "QM",
+  "modules": {
+    "src/brake/*": "D",
+    "src/com/*": "B",
+    "src/infotain/*": "QM"
+  },
+  "partitions": {
+    "D": "RAM_ASIL_D",
+    "B": "RAM_ASIL_B",
+    "QM": "RAM_QM"
+  },
+  "allowed_calls": ["Det_ReportError", "Com_ReceiveSignal", "Com_SendSignal"]
+}

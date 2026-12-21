@@ -1,0 +1,21 @@
+# ProAnaly safety gate for GitLab CI. Include it from your .gitlab-ci.yml.
+# SARIF is converted by GitLab's code quality / SAST widgets when uploaded as a report.
+proanaly:
+  image: python:3.12
+  stage: test
+  cache:
+    key: proanaly-baseline
+    paths: [.proanaly/]
+  script:
+    - pip install libclang
+    - mkdir -p .proanaly
+    - PYTHONPATH=tools/ProAnaly python -m proanaly analyze . -p rh850 -o proanaly-out
+        --baseline .proanaly/baseline.json --fail-on-new high
+        --history .proanaly/history.json --label "$CI_COMMIT_SHORT_SHA"
+    - if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        PYTHONPATH=tools/ProAnaly python -m proanaly analyze . -p rh850 --save-baseline .proanaly/baseline.json;
+      fi
+  artifacts:
+    when: always
+    paths: [proanaly-out/]
+    expose_as: ProAnaly report
