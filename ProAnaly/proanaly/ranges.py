@@ -62,6 +62,8 @@ class Evaluator:
         self.used: set[str] = set()
 
     def eval(self, text: str, fid: Optional[str], file: str, depth: int = 0) -> Optional[Iv]:
+        if (text or "").endswith("..."):  # text_of() cut a long expression short: its value is unknown
+            return None
         toks = TOKEN.findall(text or "")
         if not toks or "".join(toks).replace(" ", "") != re.sub(r"\s+", "", text or ""):
             return None
@@ -78,6 +80,8 @@ class Evaluator:
 
     def _take(self, t=None):
         tok = self._peek()
+        if tok is None:                    # ran out of tokens (unbalanced text): give up, never spin
+            raise ValueError("end")
         if t is not None and tok != t:
             raise ValueError(t)
         self.i += 1

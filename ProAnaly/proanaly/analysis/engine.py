@@ -111,9 +111,15 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
     ctx = Context(model, profile)
     findings: list[Finding] = []
     enabled = [r for r in RULES.values() if profile.rule_enabled(r.id)]
-    for i, r in enumerate(sorted(enabled, key=lambda r: r.id)):
+    phases = ["Metrics", "Untrusted input", "Value ranges", "Schedule", "Fix previews", "Compliance"]
+    total = len(enabled) + len(phases)
+
+    def step(i: int, what: str) -> None:
         if progress:
-            progress(i, len(enabled), r.id)
+            progress(i, total, what)
+
+    for i, r in enumerate(sorted(enabled, key=lambda r: r.id)):
+        step(i, r.id)
         try:
             out: Iterable[Finding] = r.func(ctx) or []
             findings.extend(out)
@@ -123,14 +129,20 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
                                     file="", line=0))
     from ..metrics import ensure as ensure_metrics
     from ..taint import ensure as ensure_taint
+    n = len(enabled)
+    step(n, phases[0])
     ensure_metrics(model, profile)
+    step(n + 1, phases[1])
     ensure_taint(model, profile)
     from ..ranges import ensure as ensure_ranges
+    step(n + 2, phases[2])
     proofs = ensure_ranges(model)["verdicts"]
+    step(n + 3, phases[3])
     if "_schedule" not in model.meta:
         from ..schedule import compute as compute_schedule
         model.meta["_schedule"] = compute_schedule(model, profile)
     from .fixes import attach
+    step(n + 4, phases[4])
     attach(ctx, findings)
     # files that did not parse cleanly give less certain results
     for f in findings:
@@ -159,9 +171,9 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
             f.suppress_reason = suppressions[f.key]
     model.findings = findings
     model.recommendations = build_recommendations(model, profile)
+    step(n + 5, phases[5])
     from ..compliance import build as build_compliance
     model.meta["compliance"] = build_compliance(model)
     model.analyzed = True
-    if progress:
-        progress(len(enabled), len(enabled), "done")
+    step(total, "done")
     return findings
