@@ -293,7 +293,7 @@ def compute(model: ProjectModel) -> dict:
         for v in cand:
             if v.id in dead:
                 continue
-            ev = Evaluator(model, {k: r for k, r in ranges.items() if k not in dead}, scope, macros, {})
+            ev = Evaluator(model, ranges, scope, macros, {})     # dead variables are never left in ranges
             vals: list[tuple[Iv, str]] = []
             ok = True
             if v.storage == "param":

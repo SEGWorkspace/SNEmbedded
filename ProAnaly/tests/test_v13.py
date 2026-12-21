@@ -270,3 +270,21 @@ def test_report_timeline_payload(mc):
     assert d["timeline"]["schedule"]["cores"] and d["timeline"]["ranges"] is not None
     assert all("var_ids" not in h for h in d["timeline"]["schedule"]["hazards"])
     assert 'id="page-timeline"' in render_html(mc)
+
+
+# ---- scale ----------------------------------------------------------------------------------------------
+
+def test_large_nested_project(tmp_path):
+    """A generated project in nested folders: every file found, copies of one block give linear duplicate pairs."""
+    import time
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "gen_large_project.py"), str(tmp_path / "p"), "200"],
+                       capture_output=True, text=True, check=True)
+    assert r.stdout.strip() == "200"
+    p = Profile.load("cortex-m")
+    t = time.time()
+    m = load_project(tmp_path / "p", p)
+    analyze(m, p)
+    assert sum(1 for f in m.files.values() if not f.is_header) == 200
+    assert sum(f.errors for f in m.files.values()) == 0
+    assert len(m.meta["_metrics"]["duplicates"]) < 200 * 8 * 2      # all-pairs would be ~1.3 million
+    assert time.time() - t < 240

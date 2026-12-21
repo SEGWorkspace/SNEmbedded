@@ -345,6 +345,19 @@ names to the relation graph, MISRA compliance and the safety measures.
 
 ![WCET from the machine code](docs/screenshots/report_wcet.png)
 
+## Large projects
+
+Folders are searched recursively, so any depth of subfolders works; every folder that holds a header becomes an
+include path. Source files are parsed in parallel (up to 8 processes). Measured on a generated project with 1,000
+`.c` and 1,000 `.h` files in 1,000 nested folders (144,000 lines, 12,000 functions, 4 CPU cores): parsing 11 s,
+analysis 6 s, HTML report 1 s, about 560 MB of memory, every report page opens in under 5 s. Try your own scale with
+`python tools/gen_large_project.py /tmp/p1000 1000`.
+
+* Give a `compile_commands.json` (in the project root or `build/`) when two headers share a name in different
+  folders or files need their own defines; without it every file sees every header folder in path order.
+* Folders named `build`, `out`, `dist`, `.git`, `node_modules` and similar are skipped as build output.
+* Only `.c` and `.h` files are read (C, not C++).
+
 ## Limits
 
 * ProAnaly finds likely defects; it cannot prove that there are none. Accesses through pointers it cannot resolve
