@@ -818,7 +818,7 @@
     el.innerHTML = h;
     bindLinks(el);
     if (Wc && !Wc.error) sortable($("#wcet-tbl"));
-    if (S) {
+    if (S && S.cores.some(c => c.rows.some(r => r.T))) {
       const draw = () => {
         const w = +$("#tl-win").value, from = Math.min(+$("#tl-from").value, Math.max(S.horizon_us - w, 0));
         $("#tl-from-v").textContent = fmtUs(from);
@@ -831,6 +831,7 @@
     const R = D.timeline && D.timeline.ranges;
     if (!R) return "";
     let h = `<h3>Value range proofs</h3><p class="small muted">Every array index is evaluated over the values its variables can take, following constants, masks, modulo, loop bounds and the arguments of every caller. A proven-safe access silences heuristic out-of-bounds alarms at that line; a proven out-of-bounds access is reported as RNG-01.</p>`;
+    if (R.truncated) h += `<p class="small muted">Large project: the tables show every out-of-bounds and undecided access and the first ${R.truncated.safe_shown} proven-safe ones, and the first ${R.truncated.variables_shown} of ${R.truncated.variables} variable ranges. The full lists are in the JSON model.</p>`;
     h += '<div class="tiles">' + tile("Proven safe", R.safe, "accesses always in bounds") + tile("Proven out of bounds", R.unsafe, "RNG-01", R.unsafe > 0) + tile("Not decided", R.unknown, "value depends on inputs or pointers") + "</div>";
     const order = { unsafe: 0, unknown: 1, safe: 2 };
     h += '<div><div><b>Array accesses</b><div class="scroll" style="max-height:420px"><table><thead><tr><th>Where</th><th>Access</th><th class="num">Index range</th><th class="num">Size</th><th>Verdict</th></tr></thead><tbody>' +

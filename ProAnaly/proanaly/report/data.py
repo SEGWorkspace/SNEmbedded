@@ -132,6 +132,12 @@ def build_payload(model: ProjectModel, include_sources: bool = True) -> dict:
     impact = model.meta.get("impact")
     timeline = None
     sch, wc, rg = model.meta.get("schedule"), model.meta.get("wcet"), model.meta.get("ranges")
+    if rg and (len(rg["accesses"]) > 3000 or len(rg["variables"]) > 3000):
+        safe = [a for a in rg["accesses"] if a["verdict"] == "safe"]
+        rg = {**rg, "accesses": [a for a in rg["accesses"] if a["verdict"] != "safe"] + safe[:1000],
+              "variables": rg["variables"][:2000],
+              "truncated": {"safe_shown": min(len(safe), 1000), "variables_shown": min(len(rg["variables"]), 2000),
+                            "variables": len(rg["variables"])}}
     if sch or wc or rg:
         timeline = {"schedule": None, "wcet": None, "ranges": rg}
         if sch:

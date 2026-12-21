@@ -84,10 +84,13 @@ def _norm_lines(text: str) -> list[str]:
 def duplicates(model: ProjectModel, min_lines: int = DUP_MIN_LINES) -> list[dict]:
     """Pairs of functions that share at least `min_lines` consecutive meaningful lines."""
     bodies = {}
+    norm: dict[str, list] = {}
     for fn in model.functions.values():
         if not fn.is_defined or fn.file not in model.files or not fn.end_line or model.files[fn.file].is_header:
             continue
-        lines = _norm_lines(_source(model, fn.file))
+        if fn.file not in norm:
+            norm[fn.file] = _norm_lines(_source(model, fn.file))
+        lines = norm[fn.file]
         body = [(i + 1, lines[i]) for i in range(fn.line, min(fn.end_line, len(lines)))
                 if lines[i] and lines[i] not in ("{", "}", "};", "break;", "else")]
         if len(body) >= min_lines:
@@ -97,15 +100,20 @@ def duplicates(model: ProjectModel, min_lines: int = DUP_MIN_LINES) -> list[dict
         for k in range(len(body) - min_lines + 1):
             h = hashlib.sha1("\n".join(t for _, t in body[k:k + min_lines]).encode()).hexdigest()
             index.setdefault(h, []).append((fid, k))
+    # Each window is linked to the first function that has it (a star, not every pair), so a block copied into
+    # n functions gives n - 1 pairs instead of n * (n - 1) / 2: linear on large generated or copy-pasted code.
     pairs: dict[tuple, set] = {}
     for locs in index.values():
-        fids = sorted({f for f, _ in locs})
-        if len(fids) < 2:
+        first: dict[str, int] = {}
+        for f, k in locs:
+            first.setdefault(f, k)
+        if len(first) < 2:
             continue
-        for i, a in enumerate(fids):
-            for b in fids[i + 1:]:
-                ka = next(k for f, k in locs if f == a)
-                pairs.setdefault((a, b), set()).update(range(ka, ka + min_lines))
+        fids = sorted(first)
+        a = fids[0]
+        ka = first[a]
+        for b in fids[1:]:
+            pairs.setdefault((a, b), set()).update(range(ka, ka + min_lines))
     out = []
     for (a, b), idx in pairs.items():
         fa, fb = model.functions[a], model.functions[b]
