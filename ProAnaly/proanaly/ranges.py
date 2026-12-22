@@ -282,9 +282,12 @@ def compute(model: ProjectModel) -> dict:
             continue
         if v.storage == "param":
             fn = model.functions.get(v.function or "")
-            if fn is None or not calls.get(fn.id) or fn.id in fn_addr_taken or fn.is_isr:
+            if fn is None or fn.is_isr:
                 continue
-            if v.id not in fn.params:     # belongs to another definition of the same function: position unknown
+            defs = model.definitions(fn.id)   # which copy a caller links to is a guess: use the calls of all
+            if not any(calls.get(d) for d in defs) or any(d in fn_addr_taken for d in defs):
+                continue
+            if v.id not in fn.params:     # redefined in the same file: position unknown
                 continue
             if writes.get(v.id):          # parameter reassigned inside the function
                 continue
@@ -309,7 +312,7 @@ def compute(model: ProjectModel) -> dict:
             if v.storage == "param":
                 fn = model.functions[v.function]
                 idx = fn.params.index(v.id)
-                for c in calls[fn.id]:
+                for c in (c for d in model.definitions(fn.id) for c in calls.get(d, ())):
                     args = c.data.get("args") or []
                     if idx >= len(args):
                         ok = False
@@ -391,6 +394,9 @@ def judge(model: ProjectModel, info: dict) -> list[dict]:
             verdict = "safe"          # even the type's full range fits
         if verdict == "unsafe" and (d.get("index_checked") or d.get("index_text_checked")):
             verdict = "unknown"       # guarded by a check the interval domain does not model
+        if verdict == "unsafe" and any(len(model.definitions(model.variables[v].function or "")) > 1
+                                       for v in ev.used if model.variables[v].storage == "param"):
+            verdict = "unknown"       # the bad value may only be passed to another copy of this function
         out.append({"file": e.file, "line": e.line, "function": e.function, "array": d.get("array"), "length": n,
                     "index": d.get("index_text"), "range": None if r is None else [r.lo, r.hi],
                     "weak": bool(r and r.weak), "verdict": verdict, "write": bool(d.get("write")),

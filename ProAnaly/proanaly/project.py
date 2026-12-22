@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -10,7 +11,8 @@ from .config import Profile
 from .frontend.clang_frontend import TUResult, parse_tu_job
 from .loader import count_lines, discover
 from .memory import compute_memory
-from .model import STORAGE_EXTERN, FileInfo, ProjectModel
+from .model import (COPY_SEP, STORAGE_EXTERN, STORAGE_FILE_STATIC, STORAGE_LOCAL, STORAGE_LOCAL_STATIC, STORAGE_PARAM,
+                    CallEdge, FileInfo, ProjectModel)
 
 Progress = Callable[[int, int, str], None]
 
@@ -84,6 +86,101 @@ def apply_inputs(model: ProjectModel, profile: Profile, asil_config: Optional[st
         trace.load(model, profile, requirements)
 
 
+_FILE_SCOPED = (STORAGE_FILE_STATIC, STORAGE_LOCAL, STORAGE_LOCAL_STATIC, STORAGE_PARAM)
+
+
+def _rename(obj, ids: dict[str, str]):
+    """Replace symbol ids everywhere inside a TU result (dataclasses are changed in place)."""
+    if isinstance(obj, str):
+        return ids.get(obj, obj)
+    if is_dataclass(obj):
+        for f in fields(obj):
+            setattr(obj, f.name, _rename(getattr(obj, f.name), ids))
+        return obj
+    if isinstance(obj, dict):
+        return {_rename(k, ids): _rename(v, ids) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple, set)):
+        return type(obj)(_rename(x, ids) for x in obj)
+    return obj
+
+
+def _separate_copies(model: ProjectModel, res: TUResult) -> None:
+    """Give symbols that another file already defines their own id, so that every definition is analyzed.
+
+    libclang names an external function by its name only, and file-local symbols by the file name without the
+    folder, so variants, stubs and equally named files (a/main.c, b/main.c) would otherwise share one entry.
+    Global variables stay merged: a tentative definition in two files can be one object."""
+    ids: dict[str, str] = {}
+    for fid, fn in res.functions.items():
+        old = model.functions.get(fid)
+        if old is not None and fn.is_defined and old.is_defined and fn.file != old.file:
+            ids[fid] = f"{fid}{COPY_SEP}{fn.file}"
+    for vid, v in res.variables.items():
+        old = model.variables.get(vid)
+        if old is not None and v.storage in _FILE_SCOPED and v.file != old.file:
+            ids[vid] = f"{vid}{COPY_SEP}{v.file}"
+    if ids:
+        _rename(res, ids)
+
+
+def _resolve_calls(model: ProjectModel) -> None:
+    """Send calls of a function with several definitions to the closest one.
+
+    A file that defines the function itself calls its own copy. Any other caller gets the definition that shares
+    the most leading folders with it; when several are equally close, the call may reach each of them."""
+    groups: dict[str, list[str]] = {}
+    for fid in model.functions:
+        if COPY_SEP in fid:
+            base = fid.split(COPY_SEP)[0]
+            groups.setdefault(base, [base]).append(fid)
+    groups = {b: g for b, g in groups.items() if not model.functions[b].is_static}
+    model.meta["definitions"] = groups
+    if not groups:
+        return
+    cache: dict[tuple, list[str]] = {}
+
+    def targets(fid: str, file: str) -> list[str]:
+        key = (fid, file)
+        if key not in cache:
+            def near(f: str) -> int:
+                other = model.functions[f].file
+                if other == file:
+                    return 1 << 30
+                n = 0
+                for a, b in zip(file.split("/")[:-1], other.split("/")[:-1]):
+                    if a != b:
+                        break
+                    n += 1
+                return n
+            score = {f: near(f) for f in groups[fid]}
+            best = max(score.values())
+            cache[key] = [f for f in groups[fid] if score[f] == best]
+        return cache[key]
+
+    accesses = []
+    for a in model.accesses:
+        if a.symbol in groups:
+            accesses += [replace(a, symbol=t) for t in targets(a.symbol, a.file)]
+        else:
+            accesses.append(a)
+    model.accesses = accesses
+    calls: list[CallEdge] = []
+    for c in model.calls:
+        if c.callee in groups:
+            calls += [replace(c, callee=t) for t in targets(c.callee, c.file)]
+        else:
+            calls.append(c)
+    model.calls = calls
+    events = []
+    for e in model.events:
+        callee = e.data.get("callee") if e.kind == "callsite" else None
+        if callee in groups:
+            events += [replace(e, data={**e.data, "callee": t}) for t in targets(callee, e.file)]
+        else:
+            events.append(e)
+    model.events = events
+
+
 def merge(model: ProjectModel, results: list[TUResult]) -> None:
     walked: set[str] = set()
     seen_file_events: set = set()
@@ -95,6 +192,7 @@ def merge(model: ProjectModel, results: list[TUResult]) -> None:
                 fi.diagnostics.append(res.fatal)
                 fi.errors += 1
             continue
+        _separate_copies(model, res)
         if res.file in model.files:
             model.files[res.file].parsed = True
         for f, diags in res.diagnostics.items():
@@ -168,6 +266,7 @@ def merge(model: ProjectModel, results: list[TUResult]) -> None:
         seen.add(key)
         uniq.append(a)
     model.accesses = uniq
+    _resolve_calls(model)
     model.invalidate_indexes()
 
 
