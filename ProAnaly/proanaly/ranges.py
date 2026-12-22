@@ -218,7 +218,8 @@ class Evaluator:
         if re.match(r"[A-Za-z_]\w*$", t):
             if self._peek() == "(":
                 return None            # call: unknown (postfix skips the arguments)
-            vid = self.scope.get((self.fid, t)) or self.scope.get((self.file, t)) or self.scope.get(("", t))
+            vid = self.scope.get((self.fid, self.file, t)) or self.scope.get((self.fid, t)) or \
+                self.scope.get((self.file, t)) or self.scope.get(("", t))
             if vid:
                 self.used.add(vid)
                 lr = self.loop_ranges.get(vid)
@@ -241,6 +242,9 @@ def _scope(model: ProjectModel) -> dict:
     sc: dict = {}
     for v in model.variables.values():
         if v.function:
+            # one function id can have several definitions (variants, stubs, one main() per image): the file
+            # tells their variables apart
+            sc[(v.function, v.file, v.name)] = v.id
             sc[(v.function, v.name)] = v.id
         elif v.storage == "file_static":
             sc[(v.file, v.name)] = v.id
@@ -279,6 +283,8 @@ def compute(model: ProjectModel) -> dict:
         if v.storage == "param":
             fn = model.functions.get(v.function or "")
             if fn is None or not calls.get(fn.id) or fn.id in fn_addr_taken or fn.is_isr:
+                continue
+            if v.id not in fn.params:     # belongs to another definition of the same function: position unknown
                 continue
             if writes.get(v.id):          # parameter reassigned inside the function
                 continue

@@ -48,7 +48,7 @@ class Worker(QObject):
         try:
             self.done.emit(self.fn(*self.args, progress=self.progress.emit))
         except Exception as exc:          # report to the UI instead of crashing
-            self.failed.emit(f"{exc}\n\n{traceback.format_exc(limit=4)}")
+            self.failed.emit(f"{exc}\n\n{traceback.format_exc(limit=-6)}")
 
 
 def run_in_thread(owner, fn, *args, on_done, on_fail, on_progress=None):
