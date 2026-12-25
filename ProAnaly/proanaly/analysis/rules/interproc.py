@@ -127,7 +127,7 @@ def unchecked_param_index(ctx: Context):
                 continue
             seen.add((fid, p))
             i = fn.params.index(p)
-            sites = ix.calls.get(fid, [])
+            sites = [cs for d in m.definitions(fid) for cs in ix.calls.get(d, [])]
             consts = [cs.data["args"][i].get("const") for cs in sites if i < len(cs.data.get("args", []))]
             off = s.data.get("index_off") or 0
             if sites and consts and all(c is not None and 0 <= c + off < n for c in consts):

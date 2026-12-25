@@ -49,7 +49,7 @@ def compute(model: ProjectModel, limits: dict) -> dict:
     callees: dict[str, set] = {}
     for c in model.calls:
         callers.setdefault(c.callee, set()).add(c.caller)
-        callees.setdefault(c.caller, set()).add(c.callee)
+        callees.setdefault(c.caller, set()).add(model.definitions(c.callee)[0])
     funcs = []
     for fn in model.functions.values():
         if not fn.is_defined or fn.file not in model.files:

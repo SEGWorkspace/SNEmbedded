@@ -118,6 +118,16 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
         if progress:
             progress(i, total, what)
 
+    def guarded(what: str, fn: Callable, default=None):
+        """Run one phase; a failure is reported as a finding and must not lose the other results."""
+        try:
+            return fn()
+        except Exception as exc:
+            findings.append(Finding(rule="TOOL", severity="Info", confidence="Low", title=f"{what} could not run",
+                                    message=f"The '{what}' step failed, so its results are missing: {exc!r}",
+                                    fix="Report this to the tool owner.", file="", line=0))
+            return default
+
     for i, r in enumerate(sorted(enabled, key=lambda r: r.id)):
         step(i, r.id)
         try:
@@ -131,16 +141,16 @@ def analyze(model: ProjectModel, profile: Optional[Profile] = None, progress=Non
     from ..taint import ensure as ensure_taint
     n = len(enabled)
     step(n, phases[0])
-    ensure_metrics(model, profile)
+    guarded(phases[0], lambda: ensure_metrics(model, profile))
     step(n + 1, phases[1])
-    ensure_taint(model, profile)
+    guarded(phases[1], lambda: ensure_taint(model, profile))
     from ..ranges import ensure as ensure_ranges
     step(n + 2, phases[2])
-    proofs = ensure_ranges(model)["verdicts"]
+    proofs = guarded(phases[2], lambda: ensure_ranges(model)["verdicts"], [])
     step(n + 3, phases[3])
     if "_schedule" not in model.meta:
         from ..schedule import compute as compute_schedule
-        model.meta["_schedule"] = compute_schedule(model, profile)
+        model.meta["_schedule"] = guarded(phases[3], lambda: compute_schedule(model, profile), {})
     from .fixes import attach
     step(n + 4, phases[4])
     attach(ctx, findings)

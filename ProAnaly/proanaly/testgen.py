@@ -96,6 +96,7 @@ def generate(model: ProjectModel, out_dir: str | Path, framework: str = "unity",
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     files = []
+    used: set[str] = set()
     by_file: dict[str, list] = {}
     for fn in model.functions.values():
         if fn.is_defined and fn.file in model.files and not model.files[fn.file].is_header and fn.name != "main" and not fn.is_isr:
@@ -112,6 +113,9 @@ def generate(model: ProjectModel, out_dir: str | Path, framework: str = "unity",
                 tests.append((fn, c))
         if not tests:
             continue
+        if stem in used:              # a/main.c and b/main.c: keep both test files
+            stem = _ident(str(Path(src).with_suffix("")))
+        used.add(stem)
         if framework == "gtest":
             text = _gtest(src, rel_inc, stem, tests)
             path = out / f"test_{stem}.cpp"

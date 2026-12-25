@@ -28,6 +28,8 @@ READ, WRITE, READ_WRITE, ADDRESS_OF, CALL, EXPANDS = "R", "W", "RW", "&", "CALL"
 ACCESS_LABELS = {READ: "Read", WRITE: "Write", READ_WRITE: "Read/Write", ADDRESS_OF: "Address taken",
                  CALL: "Call", EXPANDS: "Macro expansion"}
 
+COPY_SEP = "@@"          # id of a further definition: '<id of the first one>@@<file>'
+
 SEVERITIES = ["Critical", "High", "Medium", "Low", "Info"]
 SEVERITY_RANK = {s: i for i, s in enumerate(SEVERITIES)}
 
@@ -292,6 +294,10 @@ class ProjectModel:
     def invalidate_indexes(self) -> None:
         for k in [k for k in self.meta if k.startswith("_")]:
             del self.meta[k]
+
+    def definitions(self, function_id: str) -> list[str]:
+        """Every definition of the same external function (variants, stubs), itself included."""
+        return (self.meta.get("definitions") or {}).get(function_id.split(COPY_SEP)[0], [function_id])
 
     def callees(self, function_id: str) -> list[str]:
         return sorted({c.callee for c in self.calls if c.caller == function_id})

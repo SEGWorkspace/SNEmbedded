@@ -21,14 +21,19 @@ def build_payload(model: ProjectModel, include_sources: bool = True) -> dict:
     fn_ids = [f.id for f in model.functions.values()]
     fidx = {fid: i for i, fid in enumerate(fn_ids)}
     names: dict[str, int] = {}
+    places: dict[tuple, int] = {}
     for f in model.functions.values():
         names[f.name] = names.get(f.name, 0) + 1
+        places[(f.name, Path(f.file).name)] = places.get((f.name, Path(f.file).name), 0) + 1
 
     def fn_label(fid):
         f = model.functions.get(fid)
         if f is None:
             return fid or "<file scope>"
-        return f"{f.name} ({Path(f.file).name})" if names.get(f.name, 0) > 1 and f.file != "<external>" else f.name
+        if names.get(f.name, 0) < 2 or f.file == "<external>":
+            return f.name
+        base = Path(f.file).name
+        return f"{f.name} ({f.file if places[(f.name, base)] > 1 else base})"
 
     funcs = []
     callers: dict[str, set] = {}

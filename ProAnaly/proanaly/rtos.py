@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from .model import ProjectModel
+from .model import COPY_SEP, ProjectModel
 
 _OIL_OBJ = re.compile(r"\b(TASK|ISR)\s+(\w+)\s*\{(.*?)\}\s*;", re.S)
 _OIL_ATTR = re.compile(r"\b(\w+)\s*=\s*([\w\"]+)")
@@ -33,7 +33,7 @@ def _files(root: Path, pattern: str):
 
 
 def _find_entry(model: ProjectModel, name: str):
-    defined = {f.name: f for f in model.functions.values() if f.is_defined}
+    defined = {f.name: f for f in model.functions.values() if f.is_defined and COPY_SEP not in f.id}
     for cand in (name, f"Task_{name}", f"OS_TASK_{name}", f"{name}_func", f"TASK_{name}", f"Os_Task_{name}"):
         if cand in defined:
             return defined[cand]
@@ -119,7 +119,8 @@ def detect(model: ProjectModel, profile) -> dict:
     # ISRs found by name pattern but not configured run on core 0
     for f in model.functions.values():
         if f.is_defined and f.is_isr and not any(i.get("entry") == f.id for i in isrs.values()):
-            isrs[f.name] = {"name": f.name, "entry": f.id, "priority": None, "core": None, "stack_bytes": None,
+            name = f"{f.name} ({f.file})" if COPY_SEP in f.id else f.name
+            isrs[name] = {"name": name, "entry": f.id, "priority": None, "core": None, "stack_bytes": None,
                             "source": "name pattern"}
     for d in list(tasks.values()) + list(isrs.values()):
         fn = model.functions.get(d["entry"]) if d.get("entry") else None

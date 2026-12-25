@@ -6,7 +6,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .model import ProjectModel
+from .model import COPY_SEP, ProjectModel
 
 BASE_SIZES = {"boolean": 1, "uint8": 1, "sint8": 1, "uint16": 2, "sint16": 2, "uint32": 4, "sint32": 4,
               "uint64": 8, "sint64": 8, "float32": 4, "float64": 8, "uint8_t": 1, "int8_t": 1, "uint16_t": 2,
@@ -132,7 +132,7 @@ def load(model: ProjectModel) -> dict:
         model.meta.pop("arxml", None)
         return {}
     info = parse_files(paths, root)
-    defined = {f.name: f.id for f in model.functions.values() if f.is_defined}
+    defined = {f.name: f.id for f in model.functions.values() if f.is_defined and COPY_SEP not in f.id}
     lines: dict[str, list[str]] = {}
     for s in info["swcs"]:
         if s["file"] not in lines:

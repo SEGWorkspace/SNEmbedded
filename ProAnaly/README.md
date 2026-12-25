@@ -362,6 +362,8 @@ analysis 6 s, HTML report 1 s, about 560 MB of memory, every report page opens i
 
 * ProAnaly finds likely defects; it cannot prove that there are none. Accesses through pointers it cannot resolve
   are counted against the pointer, not the target.
+* When a function is defined in several files (variants, stubs), every copy is analyzed. A call goes to the copy
+  whose folder is closest to the caller, or to each of them when they are equally close.
 * Stack sizes are estimates unless `.su` files are given; calls through function pointers and recursion are
   flagged as unknown depth.
 * It is not a qualified tool under ISO 26262-8. Use it for reviews and CI alongside a qualified MISRA checker.
